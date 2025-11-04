@@ -7,17 +7,18 @@ import { useRequestsHub } from "@/context/RequestsHubContext";
 import { ThemeContext } from "@/context/ThemeContext";
 import { useToken } from "@/context/TokenContext";
 import { useUser } from "@/context/UserContext";
+import { useApi } from "@/hooks/useApi";
 import { useFetchUserData } from "@/hooks/useFetchUserData";
 import { fonts } from "@/theme/fonts";
 import { centerContainer, shadow } from "@/theme/styles";
-import { Entypo, FontAwesome, MaterialIcons } from "@expo/vector-icons";
+import { FontAwesome, MaterialIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -29,15 +30,18 @@ import { SafeAreaView } from "react-native-safe-area-context";
 const logo = require("../assets/images/logo.png");
 export default function Index() {
   const { user } = useUser();
-  const { token, setToken, removeToken } = useToken();
-  const { workers, requests, loading, setRequests } = useFetchUserData();
+  const { token, setToken } = useToken();
+  const { workers, requests, loading, setRequests, setWorkers } =
+    useFetchUserData();
   const { events } = useRequestsHub();
   const { colorScheme } = useContext(ThemeContext);
   const [selectedChip, setSelectedChip] = useState(null);
   const [currentRegion, setCurrentRegion] = useState(null);
   const [showUserModal, setShowUserModal] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
   const router = useRouter();
+  const api = useApi();
   useEffect(() => {
     const checkToken = async () => {
       if (!token) {
@@ -128,6 +132,16 @@ export default function Index() {
     },
     [router]
   );
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    setTimeout(() => {
+      api
+        .get("/api/user/workers")
+        .then((res) => setWorkers(res.data))
+        .catch((err) => console.error(err))
+        .finally(() => setRefreshing(false));
+    }, 1500);
+  }, []);
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.topStyle}>
@@ -159,7 +173,7 @@ export default function Index() {
           handleChangeText={setQuery}
           value={query}
         />
-        <Pressable style={styles.requestButton}>
+        {/* <Pressable style={styles.requestButton}>
           <Entypo
             style={{ marginRight: 10 }}
             name="text-document"
@@ -167,7 +181,7 @@ export default function Index() {
             color="black"
           />
           <Text style={styles.requestButtonText}>طلب خدمه</Text>
-        </Pressable>
+        </Pressable> */}
       </View>
       <FilterSection
         setSelectedChip={setSelectedChip}
@@ -226,6 +240,9 @@ export default function Index() {
           scrollEnabled={true}
           updateCellsBatchingPeriod={50}
           ListFooterComponent={<View style={{ height: 20 }} />}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
         />
       )}
       <UserModal show={showUserModal} setShow={setShowUserModal} />

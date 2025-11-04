@@ -89,7 +89,7 @@ export default function SearchResultsScreen() {
       result = result.filter(
         (w) =>
           w.name.toLowerCase().includes(q) ||
-          w.workerSpecialty.toLowerCase().includes(q) ||
+          w.workerSpecialty?.toLowerCase().includes(q) ||
           (w.region && w.region.toLowerCase().includes(q))
       );
     }

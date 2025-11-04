@@ -75,6 +75,7 @@ export default function RegisterPage() {
           textAlign: "right",
         },
       });
+      return;
     }
     const formData = new FormData();
     formData.append("profilePic", payload.image);
@@ -117,7 +118,6 @@ export default function RegisterPage() {
         }
       })
       .catch((err) => {
-        console.log(err);
         const code = err.response.data.code;
         if (code === "EMAIL_ALREADY_EXISTS") {
           Toast.show({
@@ -195,9 +195,9 @@ export default function RegisterPage() {
           control={control}
           name="NationalNumber"
           rules={{
-            required: "National number is required",
+            required: "الرقم القومي مطلوب",
             pattern: {
-              message: "Invalid National number",
+              message: "برجاء كتابة رقم قومي صحيح",
             },
           }}
           render={({ field: { onChange, value } }) => (
@@ -213,12 +213,9 @@ export default function RegisterPage() {
             />
           )}
         />
-        {errors.NationalNumber && (
-          <Text style={styles.error}>{errors.NationalNumber.message}</Text>
-        )}
         <Controller
           control={control}
-          rules={{ required: "You must choose a speciality" }}
+          rules={{ required: "برجاء اختيار المهنة" }}
           name="speciality"
           render={({ field: { onChange, value } }) =>
             Platform.OS === "web" ? (
@@ -252,12 +249,9 @@ export default function RegisterPage() {
             )
           }
         />
-        {errors.speciality && (
-          <Text style={styles.error}>{errors.speciality.message}</Text>
-        )}
         <Controller
           control={control}
-          rules={{ required: "You must choose a Region" }}
+          rules={{ required: "برجاء اختيار المنطقة" }}
           name="region"
           render={({ field: { onChange, value } }) =>
             Platform.OS === "web" ? (
@@ -290,9 +284,6 @@ export default function RegisterPage() {
             )
           }
         />
-        {errors.region && (
-          <Text style={styles.error}>{errors.region.message}</Text>
-        )}
       </>
     );
   };
@@ -369,10 +360,10 @@ export default function RegisterPage() {
             control={control}
             name="name"
             rules={{
-              required: "Name is required",
+              required: "برجاء كتابة الاسم",
               pattern: {
                 value: /^[\u0621-\u064Aa-zA-Z\s'-]{2,40}$/,
-                message: "Invalid name",
+                message: "برجاء كتابة اسمك بطريقة صحيحة",
               },
             }}
             render={({ field: { onChange, value } }) => (
@@ -388,17 +379,14 @@ export default function RegisterPage() {
               />
             )}
           />
-          {errors.name && (
-            <Text style={styles.error}>{errors.name.message}</Text>
-          )}
           <Controller
             control={control}
             name="phoneNumber"
             rules={{
-              required: "Phone number is required",
+              required: "رقم الهاتف مطلوب",
               pattern: {
                 value: /^(?:\010|011|012|015)[0-9]{8}$/,
-                message: "Invalid Phone Number",
+                message: "برجاء كتابة رقم هاتف صحيح",
               },
             }}
             render={({ field: { onChange, value } }) => (
@@ -414,15 +402,15 @@ export default function RegisterPage() {
               />
             )}
           />
-          {errors.phoneNumber && (
-            <Text style={styles.error}>{errors.phoneNumber.message}</Text>
-          )}
           <Controller
             control={control}
             name="email"
             rules={{
-              required: "E-mail is required",
-              pattern: { value: /\S+@\S+\.\S+/, message: "Invalid email" },
+              required: "البريد الالكتروني مطلوب",
+              pattern: {
+                value: /\S+@\S+\.\S+/,
+                message: "برجاء كتابة بريد الكتروني صحيح وفعال",
+              },
             }}
             render={({ field: { onChange, value } }) => (
               <InputField
@@ -437,17 +425,14 @@ export default function RegisterPage() {
               />
             )}
           />
-          {errors.email && (
-            <Text style={styles.error}>{errors.email.message}</Text>
-          )}
           <Controller
             control={control}
             name="password"
             rules={{
-              required: "Password is required",
+              required: "كلمة السر مطلوبة",
               pattern: {
                 value: /^[^\s]{6,}$/,
-                message: "Password should be more than 6",
+                message: "برجاء كتابة كلمة مرور لا تقل عن 6 ارقام",
               },
             }}
             render={({ field: { onChange, value } }) => (
@@ -475,17 +460,14 @@ export default function RegisterPage() {
               />
             )}
           />
-          {errors.password && (
-            <Text style={styles.error}>{errors.password.message}</Text>
-          )}
           <Controller
             control={control}
             name="confirmPassword"
             rules={{
-              required: "You must retype your password",
+              required: "برجاء كتابة كلمة المرور مرة اخري",
               pattern: {
                 value: /^[^\s]{6,}$/,
-                message: "You must confirm your password",
+                message: "برجاء كتابة كلمة المرور مرة اخري",
               },
             }}
             render={({ field: { onChange, value } }) => (
@@ -502,9 +484,6 @@ export default function RegisterPage() {
               />
             )}
           />
-          {errors.confirmPassword && (
-            <Text style={styles.error}>{errors.confirmPassword.message}</Text>
-          )}
           {role === "Worker" ? workersData() : null}
           <View style={{ height: 60 }} />
         </ScrollView>
@@ -514,7 +493,22 @@ export default function RegisterPage() {
             color="#fff"
             backgroundColor="rgba(127,186,78,1)"
             fontSize={24}
-            onPressEvent={handleSubmit(onSubmit)}
+            onPressEvent={handleSubmit(onSubmit, (errors) => {
+              const firstError = Object.values(errors)[0];
+              if (firstError) {
+                Toast.show({
+                  type: "error",
+                  text1: " حدث خطا",
+                  text2: firstError.message || "يرجى التحقق من الحقول المطلوبة",
+                  text1Style: {
+                    textAlign: "right",
+                  },
+                  text2Style: {
+                    textAlign: "right",
+                  },
+                });
+              }
+            })}
             loading={loading}
           />
         </View>

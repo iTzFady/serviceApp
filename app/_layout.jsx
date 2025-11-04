@@ -61,6 +61,7 @@ function AppProviders() {
             >
               <Stack.Screen name="intro" />
               <Stack.Screen name="login" />
+              <Stack.Screen name="forgotPassword" />
               <Stack.Screen name="register" />
               <Stack.Screen name="index" />
               <Stack.Screen name="search" />
@@ -69,6 +70,7 @@ function AppProviders() {
               <Stack.Screen name="workerRequests" />
               <Stack.Screen name="chatHelp" />
               <Stack.Screen name="notifications" />
+              <Stack.Screen name="supportPage" />
             </Stack>
             <Toast />
           </SafeAreaProvider>

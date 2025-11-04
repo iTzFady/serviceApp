@@ -11,14 +11,13 @@ import { StatusBar } from "expo-status-bar";
 import { useCallback, useContext, useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  FlatList,
+  RefreshControl,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
-
-import Toast from "react-native-toast-message";
+import Animated, { LinearTransition } from "react-native-reanimated";
 
 export default function Notifications() {
   const { user } = useUser();
@@ -28,14 +27,11 @@ export default function Notifications() {
   const router = useRouter();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
   useEffect(() => {
     const checkToken = async () => {
       if (!token) {
-        Toast.show({
-          type: "error",
-          text1: "انتهت الجلسة",
-          text2: "يجب تسجيل الدخول مرة أخرى لأن الجلسة انتهت.",
-        });
         router.replace("/login");
         return;
       }
@@ -59,6 +55,17 @@ export default function Notifications() {
     };
     fetchRequests();
   }, [token, user?.id, user?.role]);
+
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    setTimeout(() => {
+      api
+        .get("/api/notifications/")
+        .then((res) => setNotifications(res.data))
+        .catch((err) => console.error(err))
+        .finally(() => setRefreshing(false));
+    }, 1500);
+  }, []);
 
   const renderItems = useCallback(({ item }) => {
     return (
@@ -94,10 +101,11 @@ export default function Notifications() {
           <ActivityIndicator />
         </View>
       ) : notifications.length ? (
-        <FlatList
+        <Animated.FlatList
           style={styles.container}
           data={notifications}
           renderItem={renderItems}
+          itemLayoutAnimation={LinearTransition}
           keyExtractor={(item, index) =>
             item.id?.toString() || index.toString()
           }
@@ -107,6 +115,9 @@ export default function Notifications() {
           removeClippedSubviews={true}
           maxToRenderPerBatch={5}
           updateCellsBatchingPeriod={100}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
         />
       ) : (
         <View style={centerContainer}>

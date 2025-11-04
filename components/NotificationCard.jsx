@@ -5,7 +5,6 @@ import { MaterialIcons } from "@expo/vector-icons";
 import { StyleSheet, Text, View } from "react-native";
 
 export default function NotificationCard({ title, body, dateTime, type }) {
-  console.log(type);
   const iconName =
     type === "Message"
       ? "chat-bubble"

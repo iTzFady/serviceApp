@@ -202,10 +202,7 @@ export default function RequestWorker() {
                 control={control}
                 name="type"
                 rules={{
-                  required: "title is required",
-                  pattern: {
-                    message: "Invalid title",
-                  },
+                  required: "برجاء كتابة نوع العطل",
                 }}
                 render={({ field: { onChange, value } }) => (
                   <InputField
@@ -224,10 +221,7 @@ export default function RequestWorker() {
                 control={control}
                 name="description"
                 rules={{
-                  required: "Description is required",
-                  pattern: {
-                    message: "Invalid description",
-                  },
+                  required: "برجاء كتابة وصف المشكلة",
                 }}
                 render={({ field: { onChange, value } }) => (
                   <InputField
@@ -246,10 +240,7 @@ export default function RequestWorker() {
                 control={control}
                 name="address"
                 rules={{
-                  required: "Address is required",
-                  pattern: {
-                    message: "Invalid address",
-                  },
+                  required: "برجاء كتابة العنوان",
                 }}
                 render={({ field: { onChange, value } }) => (
                   <InputField
@@ -271,10 +262,7 @@ export default function RequestWorker() {
                     control={control}
                     name="date"
                     rules={{
-                      required: "date is required",
-                      pattern: {
-                        message: "Invalid date",
-                      },
+                      required: "برجاء اختيار تاريخ",
                     }}
                     render={({ field: { onChange, value } }) =>
                       Platform.OS === "web" ? (
@@ -322,10 +310,7 @@ export default function RequestWorker() {
                     control={control}
                     name="time"
                     rules={{
-                      required: "time is required",
-                      pattern: {
-                        message: "Invalid time",
-                      },
+                      required: "برجاء اختبار الوقت",
                     }}
                     render={({ field: { onChange, value } }) =>
                       Platform.OS === "web" ? (
@@ -408,7 +393,23 @@ export default function RequestWorker() {
                 color="#000"
                 fontSize={20}
                 borderRadius={5}
-                onPressEvent={handleSubmit(onSubmit)}
+                onPressEvent={handleSubmit(onSubmit, (errors) => {
+                  const firstError = Object.values(errors)[0];
+                  if (firstError) {
+                    Toast.show({
+                      type: "error",
+                      text1: " حدث خطا",
+                      text2:
+                        firstError.message || "يرجى التحقق من الحقول المطلوبة",
+                      text1Style: {
+                        textAlign: "right",
+                      },
+                      text2Style: {
+                        textAlign: "right",
+                      },
+                    });
+                  }
+                })}
                 loading={loading}
               />
             </View>

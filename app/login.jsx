@@ -96,7 +96,7 @@ export default function LoginPage() {
               textAlign: "right",
             },
           });
-        } else if (code === "EMAIL_NOT_CONFIRMED") {
+        } else if (code === "USER_BANNED") {
           Toast.show({
             type: "error",
             text1: "تم حظر الحساب",
@@ -108,8 +108,20 @@ export default function LoginPage() {
               textAlign: "right",
             },
           });
+        } else if (code === "EMAIL_CONFIRMATION_RESENT") {
+          Toast.show({
+            type: "info",
+            text1: "تنبيه",
+            text2:
+              "رابط تأكيد البريد الإلكتروني قد انتهت صلاحيته. تم إرسال رابط جديد إلى بريدك الإلكتروني",
+            text1Style: {
+              textAlign: "right",
+            },
+            text2Style: {
+              textAlign: "right",
+            },
+          });
         } else {
-          console.log(err);
           Toast.show({
             type: "error",
             text1: "حدث خطأ غير متوقع",
@@ -128,7 +140,7 @@ export default function LoginPage() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
+      <View>
         <ScrollView>
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -138,8 +150,11 @@ export default function LoginPage() {
               control={control}
               name="Email"
               rules={{
-                required: "E-mail is required",
-                pattern: { value: /\S+@\S+\.\S+/, message: "Invalid email" },
+                required: "البريد الالكتروني مطلوب",
+                pattern: {
+                  value: /\S+@\S+\.\S+/,
+                  message: "اكتب بريد الكتروني صحيح",
+                },
               }}
               render={({ field: { onChange, value } }) => (
                 <InputField
@@ -155,13 +170,10 @@ export default function LoginPage() {
                 />
               )}
             />
-            {errors.Email && (
-              <Text style={styles.error}>{errors.Email.message}</Text>
-            )}
             <Controller
               control={control}
               name="Password"
-              rules={{ required: "Password is required", minLength: 6 }}
+              rules={{ required: "برجاء كتابة كلمة المرور", minLength: 6 }}
               render={({ field: { onChange, value } }) => (
                 <InputField
                   text={"كلمة السر"}
@@ -188,21 +200,10 @@ export default function LoginPage() {
               )}
             />
           </KeyboardAvoidingView>
-          <View
-            style={{
-              flexDirection: "row-reverse",
-              width: "100%",
-            }}
-          >
-            <Link style={styles.forgetPasswordLink} href="">
-              هل نسيت كلمة السر؟
-            </Link>
-            {errors.Password && (
-              <Text style={[styles.error, { marginRight: 10 }]}>
-                {errors.Password.message}
-              </Text>
-            )}
-          </View>
+
+          <Link style={styles.forgetPasswordLink} href="/forgotPassword">
+            هل نسيت كلمة السر؟
+          </Link>
 
           <View style={styles.buttonContainer}>
             <Button
@@ -210,7 +211,23 @@ export default function LoginPage() {
               color="#fff"
               backgroundColor="rgba(127,186,78,1)"
               fontSize={24}
-              onPressEvent={handleSubmit(onSubmit)}
+              onPressEvent={handleSubmit(onSubmit, (errors) => {
+                const firstError = Object.values(errors)[0];
+                if (firstError) {
+                  Toast.show({
+                    type: "error",
+                    text1: " حدث خطا",
+                    text2:
+                      firstError.message || "يرجى التحقق من الحقول المطلوبة",
+                    text1Style: {
+                      textAlign: "right",
+                    },
+                    text2Style: {
+                      textAlign: "right",
+                    },
+                  });
+                }
+              })}
               loading={loading}
             />
           </View>

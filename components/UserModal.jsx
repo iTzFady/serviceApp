@@ -181,7 +181,13 @@ export default function RequestModal({ show, setShow, userType = "worker" }) {
             />
             <Text style={styles.buttonText}>مساعده</Text>
           </Pressable>
-          <Pressable style={styles.button}>
+          <Pressable
+            style={styles.button}
+            onPress={() => {
+              router.push("/supportPage");
+              setShow(false);
+            }}
+          >
             <MaterialIcons name="support-agent" size={20} color="black" />
             <Text style={styles.buttonText}>الدعم</Text>
           </Pressable>
