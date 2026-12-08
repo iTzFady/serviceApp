@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - 'apps/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'tests/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: service_ci
+          POSTGRES_USER: service_ci
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U service_ci -d service_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      SERVICEAPP_TEST_POSTGRES: Host=localhost;Port=5432;Database=service_ci;Username=service_ci;Password=local-ci-only;SSL Mode=Disable
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Store NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('apps/api/*.csproj', 'tests/api/*.csproj') }}
+      - name: Restore and audit backend dependencies
+        run: dotnet restore tests/api/ServiceApp.Tests.csproj -p:NuGetAudit=true -p:NuGetAuditMode=all -warnaserror:NU1900,NU1903,NU1904,NU1905
+      - run: dotnet build tests/api/ServiceApp.Tests.csproj -c Release --no-restore
+      - run: dotnet test tests/api/ServiceApp.Tests.csproj -c Release --no-build --no-restore
+      - run: dotnet publish apps/api/ServiceApp.csproj -c Release --no-build --no-restore -o "${RUNNER_TEMP}/service-api"
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      CI: 'true'
+      EXPO_PUBLIC_API_URL: https://service.example.invalid
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --no-audit
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm audit --audit-level=high
+      - run: npx --no-install expo export --platform android --output-dir "${RUNNER_TEMP}/service-mobile"
