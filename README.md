@@ -1,50 +1,76 @@
-# Welcome to your Expo app 👋
+# Service
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Service connects customers in Egypt with nearby tradespeople. Customers can filter by district and specialty, send requests with photos, and coordinate by chat or phone. Workers can set their availability and accept or decline requests. Both can review past work, leave ratings and report problems. The mobile interface is in Arabic.
 
-## Get started
+The ASP.NET Core host serves the landing page at `/`. The page links directly to the latest signed Android APK once a public release repository is configured and a release includes the expected artifact. See [deployment and releases](docs/DEPLOYMENT.md) and the [screenshot capture notes](docs/screenshots/README.md).
 
-1. Install dependencies
+## System layout
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```mermaid
+flowchart LR
+    Mobile[Expo React Native] -->|HTTPS and JWT| API[ASP.NET Core]
+    Mobile <-->|SignalR| API
+    Web[Release landing page] --> API
+    API --> Postgres[(PostgreSQL)]
+    API --> Media[Persistent photo storage]
+    API --> Push[Expo push]
+    API --> Mail[Resend]
+    API --> Help[Optional help provider]
+    API --> GitHub[GitHub Releases]
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+| Path | Contents |
+| --- | --- |
+| [apps/mobile](apps/mobile) | Expo Router screens, context state, native secure storage and typed HTTP setup |
+| [apps/api](apps/api) | Controllers, SignalR hubs, EF migrations and the Razor landing page |
+| [tests/api](tests/api) | ASP.NET TestServer authorization, upload and landing regressions |
+| [docs](docs) | Audit, architecture, release process and modernization status |
 
-## Learn more
+Read the [architecture and interface map](docs/architecture/OVERVIEW.md) for authentication, API routes, data persistence and runtime dependencies. Development OpenAPI is at `/openapi/v1.json`.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Run locally
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Install .NET 10, Node.js 22, npm, and PostgreSQL. For Android native builds install Android Studio, the corresponding SDK and JDK 17. On macOS, iOS development requires Xcode and a simulator, with Apple signing required for devices and distribution.
 
-## Join the community
+Create a local PostgreSQL database and user. Give that user permission to apply migrations on the development database. In a shell from the repository root, export the API settings and run the migrations.
 
-Join our community of developers creating universal apps.
+```sh
+export ASPNETCORE_ENVIRONMENT=Development
+export ConnectionStrings__DefaultConnection='Host=localhost;Database=service_app;Username=service_app;Password=YOUR_LOCAL_PASSWORD;SSL Mode=Prefer'
+export Jwt__Key="$(openssl rand -base64 48)"
+cd apps/api
+dotnet tool restore
+dotnet ef database update
+dotnet run --launch-profile http
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+The API listens at `http://localhost:5168` under that profile. Open `/` for the landing page and `/health/ready` to check database connectivity. See [example configuration](.env.example) and [deployment](docs/DEPLOYMENT.md) for email provider, help, browser origins, TLS and release settings.
+
+In a second shell, run the mobile app. Use `10.0.2.2` for Android Emulator, `localhost` for iOS Simulator, or a reachable HTTPS development origin on physical devices. Browser development requires allowing the browser origin in the API's CORS configuration.
+
+```sh
+cd apps/mobile
+npm ci
+printf '%s\n' 'EXPO_PUBLIC_API_URL=http://10.0.2.2:5168' > .env.local
+npm start
+```
+
+For native Android builds, place the matching Firebase configuration at `apps/mobile/google-services.json` and use `npm run android` with a running emulator or device. On macOS with Xcode, use `npm run ios` for a local simulator build. The [tag workflow](.github/workflows/release.yml) is the production Android build entry point. Test the Firebase setup and app links before distribution.
+
+## Verify and release
+
+```sh
+dotnet test tests/api/ServiceApp.Tests.csproj
+cd apps/mobile
+npm run typecheck
+npm run lint
+npm test
+npm audit --audit-level=high
+npx --no-install expo export --platform android
+```
+
+[CI](.github/workflows/ci.yml) rebuilds the API and bundles Android JavaScript with registry advisory checks. [Deployment and release setup](docs/DEPLOYMENT.md) explains production configuration, migrations, signing, package checksums and rollout. A missing APK or unset release repository produces an unavailable state on the landing page.
+
+If the app cannot reach the API, verify the origin for that device type, the API health endpoints and any proxy or firewall. If release downloads are unavailable, verify the public repo setting and asset naming. See [security](SECURITY.md) and the [implementation tracker](docs/MODERNIZATION.md) for release gates, performance notes and verification status.
+
+See [CONTRIBUTING](CONTRIBUTING.md) before submitting changes. The original source trees contain no license grant. Obtain owner approval and applicable asset rights before public distribution.

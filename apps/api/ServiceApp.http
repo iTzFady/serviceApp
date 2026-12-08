@@ -1,0 +1,13 @@
+@ServiceApp_HostAddress = http://localhost:5168
+
+GET {{ServiceApp_HostAddress}}/
+Accept: text/html
+
+###
+
+GET {{ServiceApp_HostAddress}}/health/ready
+
+###
+
+GET {{ServiceApp_HostAddress}}/openapi/v1.json
+Accept: application/json
