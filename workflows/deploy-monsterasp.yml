@@ -1,0 +1,79 @@
+name: Deploy API to MonsterASP
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - 'apps/api/**'
+      - 'tests/api/**'
+      - 'scripts/package-monsterasp.sh'
+      - 'scripts/deploy-monsterasp.sh'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/deploy-monsterasp.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: monsterasp-production
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' || vars.MONSTERASP_AUTO_DEPLOY == 'true')
+    uses: ./.github/workflows/ci.yml
+    with:
+      api_only: true
+
+  package:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: ./scripts/package-monsterasp.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: monsterasp-${{ github.sha }}
+          path: |
+            artifacts/monsterasp/service-monsterasp.zip
+            artifacts/monsterasp/migrations.sql
+            artifacts/monsterasp/SHA256SUMS
+          if-no-files-found: error
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: monsterasp-production
+      url: ${{ vars.MONSTERASP_SITE_URL }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: monsterasp-${{ github.sha }}
+          path: artifacts/monsterasp
+      - name: Install SFTP client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends lftp
+      - name: Upload API and verify production
+        env:
+          MONSTERASP_SITE_URL: ${{ vars.MONSTERASP_SITE_URL }}
+          MONSTERASP_SFTP_HOST: ${{ vars.MONSTERASP_SFTP_HOST }}
+          MONSTERASP_SFTP_PORT: ${{ vars.MONSTERASP_SFTP_PORT }}
+          MONSTERASP_SFTP_USER: ${{ secrets.MONSTERASP_SFTP_USER }}
+          LFTP_PASSWORD: ${{ secrets.MONSTERASP_SFTP_PASSWORD }}
+          MONSTERASP_SFTP_KNOWN_HOSTS: ${{ secrets.MONSTERASP_SFTP_KNOWN_HOSTS }}
+        run: ./scripts/deploy-monsterasp.sh artifacts/monsterasp "$GITHUB_SHA"

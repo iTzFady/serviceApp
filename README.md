@@ -30,7 +30,19 @@ Read the [architecture and interface map](docs/architecture/OVERVIEW.md) for aut
 
 ## Run locally
 
-Install .NET 10, Node.js 22, npm, and PostgreSQL. For Android native builds install Android Studio, the corresponding SDK and JDK 17. On macOS, iOS development requires Xcode and a simulator, with Apple signing required for devices and distribution.
+Install the .NET 10 SDK and Node.js 22 or 24 with npm. From the repository root, use:
+
+```sh
+./scripts/dev.sh --seed
+```
+
+The command starts a private PostgreSQL instance, creates the development database on first run, applies missing EF migrations, waits for the API, and starts Expo. On macOS it installs PostgreSQL 17 through Homebrew if no PostgreSQL tools are available. On Linux, provide an existing PostgreSQL installation or set `SERVICEAPP_POSTGRES_BIN` to its binary directory. Initial dependency downloads require registry access.
+
+Open the Expo app at `http://localhost:8081` and the API landing page at `http://127.0.0.1:5168`. With `--seed`, sign in as `customer@example.invalid` or `worker@example.invalid` with the local-only demo password `LocalDemo123!`. Press Ctrl-C to stop Expo, the API, and the dev database. The database and logs are kept in `artifacts/dev/` for the next run.
+
+Use `./scripts/dev.sh --android --seed` with a running emulator or USB-connected device and a compatible Expo client. It uses ADB to connect the device to the local API. Use `./scripts/dev.sh --api-only` to start the API and database by themselves. Set `SERVICEAPP_API_PORT` or `SERVICEAPP_EXPO_PORT` if those ports are in use.
+
+### Manual setup
 
 Create a local PostgreSQL database and user. Give that user permission to apply migrations on the development database. In a shell from the repository root, export the API settings and run the migrations.
 
@@ -69,7 +81,7 @@ npm audit --audit-level=high
 npx --no-install expo export --platform android
 ```
 
-[CI](.github/workflows/ci.yml) rebuilds the API and bundles Android JavaScript with registry advisory checks. [Deployment and release setup](docs/DEPLOYMENT.md) explains production configuration, migrations, signing, package checksums and rollout. A missing APK or unset release repository produces an unavailable state on the landing page.
+[CI](.github/workflows/ci.yml) rebuilds the API and bundles Android JavaScript with registry advisory checks. [MonsterASP deployment](docs/MONSTERASP.md) covers the IIS upload package. [Deployment and release setup](docs/DEPLOYMENT.md) explains production configuration, migrations, signing, package checksums and rollout. A missing APK or unset release repository produces an unavailable state on the landing page.
 
 If the app cannot reach the API, verify the origin for that device type, the API health endpoints and any proxy or firewall. If release downloads are unavailable, verify the public repo setting and asset naming. See [security](SECURITY.md) and the [implementation tracker](docs/MODERNIZATION.md) for release gates, performance notes and verification status.
 

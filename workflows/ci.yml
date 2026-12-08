@@ -2,6 +2,10 @@ name: CI
 
 on:
   workflow_call:
+    inputs:
+      api_only:
+        type: boolean
+        default: false
   pull_request:
     paths:
       - 'apps/**'
@@ -62,6 +66,7 @@ jobs:
       - run: dotnet publish apps/api/ServiceApp.csproj -c Release --no-build --no-restore -o "${RUNNER_TEMP}/service-api"
 
   mobile:
+    if: inputs.api_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:

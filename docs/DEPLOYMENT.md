@@ -2,6 +2,8 @@
 
 ## API
 
+For shared IIS hosting, follow [Deploy Service to MonsterASP.NET](MONSTERASP.md).
+
 Build and publish from the monorepo root.
 
 ```sh
