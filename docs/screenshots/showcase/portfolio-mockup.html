@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Service portfolio mockup</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #16332e; background: #fffdf8; }
+  body { margin: 0; }
+  main { width: min(72rem, calc(100% - 2rem)); margin: 2.5rem auto; }
+  h1 { font: 500 clamp(2rem, 5vw, 3rem)/1.1 Georgia, serif; margin: 0 0 .8rem; }
+  p { max-width: 65ch; }
+  .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin: 1.5rem 0 1rem; }
+  label { display: grid; gap: .35rem; font-weight: 650; }
+  button, input::file-selector-button { padding: .65rem 1rem; border: 1px solid #315d50; border-radius: .4rem; color: #fffdf8; background: #1a5549; font: inherit; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  :focus-visible { outline: 3px solid #e4a721; outline-offset: 3px; }
+  canvas { display: block; width: 100%; height: auto; border-radius: .6rem; }
+  #status { min-height: 1.5em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Service portfolio mockup</h1>
+  <p>Add up to three real app screenshots, such as sign-in, worker search, and booking. The mockup fits each image into a phone frame and exports a 1920 × 1200 PNG.</p>
+  <div class="controls">
+    <label>App screenshots <input id="screenshots" type="file" accept="image/png,image/jpeg,image/webp" multiple></label>
+    <button id="download" type="button" disabled>Download portfolio PNG</button>
+  </div>
+  <p id="status" role="status">Choose one to three screenshots.</p>
+  <canvas id="artwork" width="1920" height="1200" aria-label="Service portfolio artwork preview"></canvas>
+</main>
+<script>
+  const canvas = document.querySelector("#artwork");
+  const context = canvas.getContext("2d");
+  const input = document.querySelector("#screenshots");
+  const download = document.querySelector("#download");
+  const status = document.querySelector("#status");
+  const width = canvas.width;
+  const height = canvas.height;
+  let selection = 0;
+
+  function shape(x, y, w, h, radius, color) {
+    context.beginPath();
+    context.roundRect(x, y, w, h, radius);
+    context.fillStyle = color;
+    context.fill();
+  }
+
+  function draw(screens) {
+    context.fillStyle = "#063e3b";
+    context.fillRect(0, 0, width, height);
+    context.fillStyle = "#e5f0e6";
+    context.fillRect(0, 975, width, 225);
+
+    context.textAlign = "left";
+    context.fillStyle = "#fffdf8";
+    context.font = "112px Georgia";
+    context.fillText("Service", 88, 145);
+    context.fillStyle = "#f6d66c";
+    context.font = "34px system-ui";
+    context.fillText("Find a specialist. Book a visit.", 94, 206);
+
+    if (!screens.length) return;
+
+    const bodyWidth = 372;
+    const bodyHeight = 800;
+    const stride = bodyWidth + 94;
+    const first = (width - bodyWidth - (screens.length - 1) * stride) / 2;
+    const phoneTop = 268;
+    const inset = 11;
+    const screenWidth = bodyWidth - 2 * inset;
+    const screenHeight = bodyHeight - 2 * inset;
+
+    screens.forEach((screen, index) => {
+      const x = first + index * stride;
+      const y = phoneTop;
+      context.save();
+      context.shadowColor = "rgba(1, 22, 20, 0.38)";
+      context.shadowBlur = 30;
+      context.shadowOffsetY = 15;
+      shape(x, y, bodyWidth, bodyHeight, 43, "#102f2b");
+      context.restore();
+
+      const left = x + inset;
+      const top = y + inset;
+      context.save();
+      context.beginPath();
+      context.roundRect(left, top, screenWidth, screenHeight, 33);
+      context.clip();
+      context.fillStyle = "#102f2b";
+      context.fillRect(left, top, screenWidth, screenHeight);
+      const scale = Math.min(screenWidth / screen.width, screenHeight / screen.height);
+      const imageWidth = screen.width * scale;
+      const imageHeight = screen.height * scale;
+      context.drawImage(screen, left + (screenWidth - imageWidth) / 2, top + (screenHeight - imageHeight) / 2, imageWidth, imageHeight);
+      context.restore();
+    });
+
+    context.fillStyle = "#16332e";
+    context.font = "600 28px system-ui";
+    context.fillText("Home services in Egypt", 94, 1142);
+  }
+
+  input.addEventListener("change", async () => {
+    const current = ++selection;
+    const files = Array.from(input.files);
+    download.disabled = true;
+    draw([]);
+    if (files.length < 1 || files.length > 3) {
+      status.textContent = "Choose one to three screenshots.";
+      return;
+    }
+
+    const results = await Promise.allSettled(files.map((file) => createImageBitmap(file)));
+    const images = results.filter((result) => result.status === "fulfilled").map((result) => result.value);
+    try {
+      if (current !== selection) return;
+      if (images.length !== files.length) {
+        status.textContent = "A file could not be opened. Choose PNG, JPEG, or WebP screenshots.";
+        return;
+      }
+      draw(images);
+      download.disabled = false;
+      status.textContent = "Mockup ready to download.";
+    } finally {
+      images.forEach((image) => image.close());
+    }
+  });
+
+  download.addEventListener("click", () => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        status.textContent = "Could not export the PNG.";
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "service-portfolio.png";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, "image/png");
+  });
+
+  draw([]);
+</script>
+</body>
+</html>

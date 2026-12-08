@@ -1,16 +1,17 @@
 import axios from "axios";
+import { isRunningInExpoGo } from "expo";
 import Constants from "expo-constants";
 import * as Device from "expo-device";
-import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 export async function registerForPushNotificationsAsync(apiUrl, token) {
-  if (Platform.OS === "web") {
+  if (Platform.OS === "web" || isRunningInExpoGo()) {
     return null;
   }
   if (!Device.isDevice) {
     if (__DEV__) console.warn("Push notifications require a physical device");
     return null;
   }
+  const Notifications = await import("expo-notifications");
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;
   if (existingStatus !== "granted") {
@@ -25,7 +26,7 @@ export async function registerForPushNotificationsAsync(apiUrl, token) {
   const expoToken = (
     await Notifications.getExpoPushTokenAsync({
       projectId:
-        Constants.expoConfig.extra?.eas?.projectId ??
+        Constants.expoConfig?.extra?.eas?.projectId ??
         Constants.easConfig?.projectId ??
         Constants.expoConfig?.extra?.projectId,
     })

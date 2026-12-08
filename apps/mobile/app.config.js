@@ -1,8 +1,22 @@
+const { existsSync } = require("node:fs");
+const { resolve } = require("node:path");
+
 module.exports = ({ config }) => {
   const versionCode = process.env.ANDROID_VERSION_CODE;
   const linkHost = process.env.SERVICE_LINK_HOST;
   const android = { ...config.android };
   const ios = { ...config.ios };
+
+  const firebasePath = process.env.GOOGLE_SERVICES_JSON ?? android.googleServicesFile;
+  const requireFirebase = process.env.SERVICEAPP_REQUIRE_FIREBASE === "1" ||
+    (process.env.EAS_BUILD_PLATFORM === "android" && process.env.EAS_BUILD_PROFILE === "production");
+  if (firebasePath && existsSync(resolve(__dirname, firebasePath))) {
+    android.googleServicesFile = firebasePath;
+  } else if (requireFirebase || process.env.GOOGLE_SERVICES_JSON) {
+    throw new Error("Android Firebase configuration is missing. Provide a valid google-services.json file.");
+  } else {
+    delete android.googleServicesFile;
+  }
 
   if (versionCode) {
     const value = Number(versionCode);

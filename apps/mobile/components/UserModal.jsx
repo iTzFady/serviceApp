@@ -7,14 +7,15 @@ import {
   MaterialIcons,
   Octicons,
 } from "@expo/vector-icons";
+import { isRunningInExpoGo } from "expo";
 import { useRouter } from "expo-router";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
   Animated,
   Dimensions,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -27,12 +28,15 @@ import RatingStars from "./RatingStars";
 const defaultProfilePic = require("@/assets/images/default-profile.png");
 const apiUrl = process.env.EXPO_PUBLIC_API_URL;
 const { width } = Dimensions.get("window");
-export default function RequestModal({ show, setShow, userType = "worker" }) {
+export default function UserModal({ show, setShow }) {
   const slideAnim = useRef(new Animated.Value(width)).current;
   const router = useRouter();
   const { user, updateUser } = useUser();
   const api = useApi();
   const { removeToken } = useToken();
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const logoutPending = useRef(false);
   useEffect(() => {
     if (show) {
       Animated.spring(slideAnim, {
@@ -42,6 +46,7 @@ export default function RequestModal({ show, setShow, userType = "worker" }) {
         bounciness: 3,
       }).start();
     } else {
+      setConfirmLogout(false);
       Animated.spring(slideAnim, {
         toValue: width,
         useNativeDriver: true,
@@ -58,44 +63,33 @@ export default function RequestModal({ show, setShow, userType = "worker" }) {
       useNativeDriver: true,
     }).start(() => setShow(false));
   }, [slideAnim, setShow]);
-  const handleLogout = useCallback(async () => {
-    Alert.alert(
-      "تأكيد",
-      "هل أنت متأكد أنك تريد تسجيل الخروج؟",
-      [
-        {
-          text: "إلغاء",
-          style: "cancel",
-        },
-        {
-          text: "تأكيد",
-          onPress: async () => {
-            try {
-              api.delete("/api/user/deleteToken");
-              await removeToken();
-              updateUser(null);
-            } catch (err) {
-              if (__DEV__) console.warn("Application action failed.");
-              Toast.show({
-                type: "success",
-                text1: " حدث خطا ما",
-                text2: "حدث خطا ما خلال عملية تسجيل الخروج",
-                text1Style: {
-                  textAlign: "right",
-                },
-                text2Style: {
-                  textAlign: "right",
-                },
-              });
-            } finally {
-              router.replace("/login");
-            }
-          },
-        },
-      ],
-      { cancelable: false }
-    );
-  }, [updateUser]);
+  const handleLogout = async () => {
+    if (logoutPending.current) return;
+    logoutPending.current = true;
+    setLoggingOut(true);
+
+    if (Platform.OS !== "web" && !isRunningInExpoGo()) {
+      void api.delete("/api/user/deleteToken").catch(() => {
+        if (__DEV__) console.warn("Could not unregister push notifications.");
+      });
+    }
+
+    try {
+      await removeToken();
+    } catch {
+      Toast.show({
+        type: "error",
+        text1: "تعذر مسح بيانات تسجيل الدخول المحفوظة",
+      });
+    } finally {
+      updateUser(null);
+      setShow(false);
+      setConfirmLogout(false);
+      logoutPending.current = false;
+      setLoggingOut(false);
+      router.replace("/login");
+    }
+  };
 
   return (
     <Modal
@@ -191,10 +185,39 @@ export default function RequestModal({ show, setShow, userType = "worker" }) {
             <MaterialIcons name="support-agent" size={20} color="black" />
             <Text style={styles.buttonText}>الدعم</Text>
           </Pressable>
-          <Pressable onPress={handleLogout} style={styles.button}>
-            <MaterialIcons name="logout" size={20} color="black" />
-            <Text style={styles.buttonText}>تسجيل خروج</Text>
-          </Pressable>
+          {confirmLogout ? (
+            <View style={styles.logoutConfirmation}>
+              <Text style={styles.confirmationText}>هل تريد تسجيل الخروج؟</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ busy: loggingOut, disabled: loggingOut }}
+                disabled={loggingOut}
+                onPress={handleLogout}
+                style={[styles.button, styles.confirmLogoutButton]}
+              >
+                <Text style={[styles.buttonText, styles.confirmLogoutText]}>
+                  {loggingOut ? "جارٍ تسجيل الخروج…" : "تأكيد تسجيل الخروج"}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={loggingOut}
+                onPress={() => setConfirmLogout(false)}
+                style={styles.button}
+              >
+                <Text style={styles.buttonText}>إلغاء</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setConfirmLogout(true)}
+              style={styles.button}
+            >
+              <MaterialIcons name="logout" size={20} color="black" />
+              <Text style={styles.buttonText}>تسجيل الخروج</Text>
+            </Pressable>
+          )}
         </ScrollView>
         {/* <Pressable style={styles.button}>
           <FontAwesome6 name="user-shield" size={20} color="black" />
@@ -284,6 +307,23 @@ const styles = StyleSheet.create({
   buttonText: {
     fontFamily: fonts.light,
     fontSize: 20,
+  },
+  logoutConfirmation: {
+    paddingTop: 8,
+  },
+  confirmationText: {
+    fontFamily: fonts.medium,
+    fontSize: 16,
+    color: "#16332e",
+    textAlign: "right",
+    paddingHorizontal: 8,
+  },
+  confirmLogoutButton: {
+    backgroundColor: "#7e2427",
+  },
+  confirmLogoutText: {
+    color: "#fff",
+    fontSize: 16,
   },
   userType: {
     backgroundColor: "rgba(3, 95, 98, 0.52)",

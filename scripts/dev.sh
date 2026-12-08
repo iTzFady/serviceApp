@@ -147,17 +147,31 @@ fi
 seed_account() {
   local email=$1 role=$2 name=$3 phone=$4
   shift 4
-  if [[ $("$postgres/psql" "${db_args[@]}" -d "$db_name" -Atc "SELECT 1 FROM \"Users\" WHERE \"Email\" = '$email'") != 1 ]]; then
+  local account_exists
+  account_exists=$("$postgres/psql" "${db_args[@]}" -d "$db_name" -Atc "SELECT 1 FROM \"Users\" WHERE \"Email\" = '$email'")
+  if [[ "$account_exists" != 1 ]]; then
     curl --noproxy '*' -fsS --max-time 10 -o /dev/null "$api_url/api/user/register" \
       --form-string "email=$email" --form-string "role=$role" --form-string "name=$name" \
       --form-string "phoneNumber=$phone" --form-string 'password=LocalDemo123!' "$@"
+  fi
+  local status
+  status=$(curl --noproxy '*' -sS --max-time 10 -o /dev/null -w '%{http_code}' \
+    -H 'Content-Type: application/json' \
+    --data "{\"email\":\"$email\",\"password\":\"LocalDemo123!\"}" "$api_url/api/user/login")
+  if [[ "$status" != 200 ]]; then
+    if [[ "$account_exists" == 1 && "$status" == 401 ]]; then
+      die "Demo sign-in failed for $email. This local account already exists. Use its current password or register a different demo account. See $state/api.log."
+    fi
+    die "Demo sign-in failed for $email (HTTP $status). See $state/api.log."
   fi
 }
 if [[ "$seed" == true ]]; then
   seed_account customer@example.invalid Client "عميل تجريبي" 01000000001
   seed_account worker@example.invalid Worker "فني تجريبي" 01000000002 \
     --form-string 'workerSpecialty=Plumber' --form-string 'region=Central District'
-  printf '\nDemo accounts: customer@example.invalid and worker@example.invalid\nDemo password: LocalDemo123!\n'
+  printf '\nDemo accounts verified: customer@example.invalid and worker@example.invalid\nDemo password: LocalDemo123!\n'
+else
+  printf '\nTo create the demo accounts, start this launcher with --seed.\n'
 fi
 
 printf '\nAPI: %s/\nOpenAPI: %s/openapi/v1.json\nAPI log: %s/api.log\n\n' "$api_url" "$api_url" "$state"

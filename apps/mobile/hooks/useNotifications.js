@@ -1,26 +1,21 @@
-import * as Notifications from "expo-notifications";
-import { useEffect, useRef, useState } from "react";
-
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
+import { isRunningInExpoGo } from "expo";
+import { useEffect } from "react";
+import { Platform } from "react-native";
 
 export function useNotifications() {
-  const [notification, setNotification] = useState(null);
-  const notificationListener = useRef();
-
   useEffect(() => {
-    notificationListener.current =
-      Notifications.addNotificationReceivedListener((notification) => {
-        setNotification(notification);
-      });
-    return () => {
-      notificationListener.current?.remove();
-    };
+    if (Platform.OS === "web" || isRunningInExpoGo()) return;
+
+    const notifications = require("expo-notifications");
+    notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: false,
+      }),
+    });
+
+    return () => notifications.setNotificationHandler(null);
   }, []);
-  return notification;
 }
