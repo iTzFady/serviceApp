@@ -1,0 +1,100 @@
+@page
+@model ServiceApp.Pages.IndexModel
+@{
+    const string description = "Service connects clients with local tradespeople in Egypt. Browse by district and specialty, send a service request, and coordinate directly in Arabic.";
+}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Service | Find skilled tradespeople nearby</title>
+    <meta name="description" content="@description">
+    <meta property="og:title" content="Service | Find skilled tradespeople nearby">
+    <meta property="og:description" content="@description">
+    <meta property="og:type" content="website">
+    @if (Model.PublicUrl is { } publicUrl)
+    {
+        <link rel="canonical" href="@publicUrl">
+        <meta property="og:url" content="@publicUrl">
+        <meta property="og:image" content="@(new Uri(publicUrl, "/landing/workers.png"))">
+        <meta property="og:image:alt" content="Service app illustration of local tradespeople">
+    }
+    <link rel="icon" href="/landing/service.png">
+    <link rel="stylesheet" href="/landing/site.css">
+</head>
+<body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="frame top">
+        <a class="brand" href="/" aria-label="Service home">
+            <img src="/landing/service.png" alt="Service" width="108" height="53">
+        </a>
+        <nav aria-label="Main">
+            <a href="#how">How it works</a>
+            <a href="#download">Get the app</a>
+        </nav>
+    </header>
+    <main id="content">
+        <section class="hero">
+            <div class="frame hero-grid">
+                <div class="hero-copy">
+                    <p class="context" lang="ar" dir="rtl">خدمات منزلية</p>
+                    <h1>Find the right person for the job.</h1>
+                    <p>Browse local tradespeople in Egypt, send a request, and coordinate the details in Arabic.</p>
+                    <a class="button" href="#download">Get Service for Android</a>
+                </div>
+                <img class="workers" src="/landing/workers.png" alt="Illustration of tradespeople from the Service app" width="592" height="720" fetchpriority="high">
+            </div>
+        </section>
+        <section class="frame section" id="how">
+            <h2>From search to a finished job</h2>
+            <ol class="features">
+                <li><h3>Find a specialist</h3><p>Filter by district and trade, then review worker profiles and ratings.</p></li>
+                <li><h3>Arrange the work</h3><p>Send a request with details and photos. Coordinate by message or phone.</p></li>
+                <li><h3>Follow up</h3><p>Track the request, review past work, and rate the other participant.</p></li>
+            </ol>
+            <p>Workers can set their availability and respond to incoming requests.</p>
+        </section>
+        <section class="download" id="download">
+            <div class="frame section download-grid">
+                <div>
+                    <h2>Get Service</h2>
+                    @if (Model.Release is { } release)
+                    {
+                        <p><a href="@release.ReleasePage">Release notes for @release.Version</a></p>
+                        @if (release.ApkUrl is { } apk)
+                        {
+                            <a class="button" href="@apk">Download Android APK</a>
+                        }
+                        else
+                        {
+                            <p>This release has no Android APK attached.</p>
+                        }
+                    }
+                    else
+                    {
+                        <p>An Android download is currently unavailable.</p>
+                    }
+                    <p class="version">Website version @Model.AppVersion</p>
+                </div>
+                <div>
+                    <h3>Android installation</h3>
+                    <p>When a release is available, download the APK, verify its SHA-256 checksum against the release, and open it on your Android device. Android may prompt you to allow installation from your browser.</p>
+                </div>
+            </div>
+        </section>
+        <section class="frame section privacy" id="privacy">
+            <h2>Privacy</h2>
+            <p>Service processes account information, requests, photos and messages to connect customers and workers. Share contact details and photos only as needed for the job. When the help assistant is enabled, its provider processes submitted prompts.</p>
+            <p>Built with Expo, React Native, ASP.NET Core, SignalR and PostgreSQL.</p>
+        </section>
+    </main>
+    <footer class="frame top">
+        <span>Service</span>
+        <nav aria-label="Footer">
+            <a href="@Model.RepositoryUrl">GitHub repository</a>
+            <a href="#privacy">Privacy</a>
+        </nav>
+    </footer>
+</body>
+</html>

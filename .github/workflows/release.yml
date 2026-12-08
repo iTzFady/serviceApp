@@ -1,0 +1,135 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  backend:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Check versions and package API
+        run: |
+          node scripts/check-release.mjs "$GITHUB_REF_NAME"
+          dotnet publish apps/api/ServiceApp.csproj -c Release -o "$RUNNER_TEMP/api"
+          tar -C "$RUNNER_TEMP/api" -czf "service-${GITHUB_REF_NAME}-api.tar.gz" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: backend
+          path: service-*-api.tar.gz
+          if-no-files-found: error
+
+  android:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    environment: release
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install and prebuild Expo Android
+        working-directory: apps/mobile
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+          SERVICE_LINK_HOST: ${{ vars.SERVICE_LINK_HOST }}
+          ANDROID_VERSION_CODE: ${{ vars.ANDROID_VERSION_CODE }}
+          FIREBASE_CONFIG_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          node ../../scripts/check-release.mjs "$GITHUB_REF_NAME"
+          node -e 'const url = new URL(process.env.EXPO_PUBLIC_API_URL); if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) throw Error("PUBLIC_API_URL must be an HTTPS origin");'
+          : "${SERVICE_LINK_HOST:?Configure SERVICE_LINK_HOST}"
+          : "${ANDROID_VERSION_CODE:?Configure ANDROID_VERSION_CODE}"
+          : "${FIREBASE_CONFIG_B64:?Configure GOOGLE_SERVICES_JSON_BASE64}"
+          umask 077
+          printf '%s' "$FIREBASE_CONFIG_B64" | base64 --decode > google-services.json
+          unset FIREBASE_CONFIG_B64
+          npm ci --no-audit
+          npx --no-install expo prebuild --platform android --no-install
+      - name: Build and verify signed Android packages
+        working-directory: apps/mobile/android
+        env:
+          EXPO_PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Configure ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Configure ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Configure ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Configure ANDROID_KEY_PASSWORD}"
+          umask 077
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/service-release.keystore"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH" ../google-services.json' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
+          unset ANDROID_KEYSTORE_BASE64
+          ./gradlew --no-daemon -I "$GITHUB_WORKSPACE/scripts/android-signing.gradle" :app:assembleRelease :app:bundleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          aab=app/build/outputs/bundle/release/app-release.aab
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          expected=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
+          actual=$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { print tolower($2) }')
+          test "$expected" = "$actual"
+          jarsigner -verify "$aab"
+          bundle=$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')
+          test "$expected" = "$bundle"
+          cp "$apk" "$GITHUB_WORKSPACE/service-${GITHUB_REF_NAME}-android.apk"
+          cp "$aab" "$GITHUB_WORKSPACE/service-${GITHUB_REF_NAME}-android.aab"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android
+          path: |
+            service-*-android.apk
+            service-*-android.aab
+          if-no-files-found: error
+
+  publish:
+    needs: [backend, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate checksums and create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd artifacts
+          sha256sum "service-${GITHUB_REF_NAME}-api.tar.gz" "service-${GITHUB_REF_NAME}-android.apk" "service-${GITHUB_REF_NAME}-android.aab" > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            "service-${GITHUB_REF_NAME}-api.tar.gz" "service-${GITHUB_REF_NAME}-android.apk" "service-${GITHUB_REF_NAME}-android.aab" SHA256SUMS
