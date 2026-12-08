@@ -1,4 +1,4 @@
-﻿using ServiceApp.Models.Enums;
+using ServiceApp.Models.Enums;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ServiceApp.Models
@@ -7,8 +7,8 @@ namespace ServiceApp.Models
     {
         public Guid Id { get; set; }
         public Guid UserId { get; set; }
-        public string Title { get; set; } 
-        public string body { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string body { get; set; } = string.Empty;
         public string? Data { get; set; }
         [Column(TypeName = "timestamp without time zone")]
         public DateTime ReceivedAt { get; set; }

@@ -1,7 +1,10 @@
-﻿namespace ServiceApp.Models.DTOs
+using System.ComponentModel.DataAnnotations;
+
+namespace ServiceApp.Models.DTOs
 {
     public class NotificationTokenDto
     {
-        public string Token { get; set; }
+        [Required, StringLength(256)]
+        public string Token { get; set; } = string.Empty;
     }
 }

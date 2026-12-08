@@ -50,7 +50,7 @@ export default function Notifications() {
       api
         .get("/api/notifications/")
         .then((res) => setNotifications(res.data))
-        .catch((err) => console.error(err))
+        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
         .finally(() => setLoading(false));
     };
     fetchRequests();
@@ -62,7 +62,7 @@ export default function Notifications() {
       api
         .get("/api/notifications/")
         .then((res) => setNotifications(res.data))
-        .catch((err) => console.error(err))
+        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
         .finally(() => setRefreshing(false));
     }, 1500);
   }, []);

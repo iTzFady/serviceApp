@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
@@ -31,31 +31,41 @@ namespace ServiceApp.Controllers
         [HttpPost]
         [Authorize]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(ImageUploads.MaxRequestSize)]
         public async Task<IActionResult> CreateRequest([FromForm] ServiceRequestDto dto, [FromForm] List<IFormFile>? images)
         {
 
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var userExists = await _db.Users.AnyAsync(u => u.Id == dto.RequestedByUserId);
-            if (!userExists)
-                return BadRequest("user not found");
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
+                caller != dto.RequestedByUserId)
+                return Forbid();
+
+            var cancellationToken = HttpContext.RequestAborted;
+            if (!await _db.Users.AnyAsync(u => u.Id == dto.RequestedForUserId &&
+                u.Role == UserRole.Worker && !u.IsBanned, cancellationToken))
+                return BadRequest("Worker not found.");
 
             var imagePaths = new List<string>();
-
-            if (images != null && images.Any())
+            if (images is { Count: > 0 })
             {
-                var uploadDir = Path.Combine("wwwroot", "uploads");
-                Directory.CreateDirectory(uploadDir);
+                if (images.Count > 5)
+                    return BadRequest("Choose at most five images.");
 
+                var uploads = new List<(IFormFile File, string Extension)>();
                 foreach (var image in images)
                 {
-                    var fileName = $"{Guid.NewGuid()}_{Path.GetFileName(image.FileName)}";
-                    var savePath = Path.Combine(uploadDir, fileName);
-                    using var stream = new FileStream(savePath, FileMode.Create);
-                    await image.CopyToAsync(stream);
-                    imagePaths.Add($"/uploads/{fileName}");
+                    var extension = await ImageUploads.DetectExtensionAsync(image, cancellationToken);
+                    if (extension is null)
+                        return BadRequest("Choose JPEG, PNG or WebP images up to 5 MB each.");
+                    uploads.Add((image, extension));
                 }
+
+                var environment = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>();
+                foreach (var upload in uploads)
+                    imagePaths.Add(await ImageUploads.SaveAsync(upload.File, upload.Extension,
+                        environment.WebRootPath, "uploads", cancellationToken));
             }
             var request = new ServiceRequest
             {
@@ -66,7 +76,7 @@ namespace ServiceApp.Controllers
                 Description = dto.Description,
                 location = dto.location,
                 dateTime = dto.dateTime,
-                notes = dto.notes,
+                notes = dto.notes ?? string.Empty,
                 RequestedTime = DateTime.Now,
                 Status = RequestStatus.Pending,
                 ImageUrls = imagePaths
@@ -113,7 +123,7 @@ namespace ServiceApp.Controllers
             await _hubContext.Clients.User(dto.RequestedForUserId.ToString()).SendAsync("NewRequestCreated", requestDto);
 
 
-            var isReceiverOnline = _presenceService.IsUserConnected(dto.RequestedForUserId.ToString());
+            var isReceiverOnline = _presenceService.IsUserConnected(nameof(RequestsHub), dto.RequestedForUserId.ToString());
 
             if (!isReceiverOnline)
             {
@@ -122,6 +132,7 @@ namespace ServiceApp.Controllers
                 if (!string.IsNullOrEmpty(receiver?.ExpoPushToken))
                 {
                     await _pushService.SendPushAsync(
+                            recipientId: receiver.Id,
                             token: receiver.ExpoPushToken,
                             title: "طلب جديد",
                             body: "لديكم طلب جديد، يرجى الاطلاع عليه",
@@ -141,36 +152,45 @@ namespace ServiceApp.Controllers
         [HttpPut("{id}/accept")]
         public async Task<IActionResult> AcceptRequest(Guid id)
         {
-            var userId = Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
 
-            var req = await _db.ServiceRequests.FindAsync(id);
+            var req = await _db.ServiceRequests.Include(r => r.RequestedForUser).FirstOrDefaultAsync(r => r.Id == id);
             if (req == null) return NotFound();
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
+                req.RequestedForUserId != caller)
+                return Forbid();
+
 
             if (req.Status != RequestStatus.Pending && req.Status != RequestStatus.Accepted)
                 return BadRequest(new { code = INVALID_REQUEST_STATUS, message = "Request cannot be modified." });
 
 
-            req.RequestedForUserId = userId;
             req.Status = RequestStatus.Accepted;
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync(HttpContext.RequestAborted);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Conflict(new { code = INVALID_REQUEST_STATUS, message = "The request changed. Refresh and try again." });
+            }
 
             var client = await _db.Users.FindAsync(req.RequestedByUserId);
-            var worker = await _db.Users.FindAsync(userId);
+            var worker = await _db.Users.FindAsync(caller);
 
             await _hubContext.Clients.User(req.RequestedByUserId.ToString()).SendAsync("RequestAccepted", new
             {
                 requestId = req.Id,
-                acceptedBy = userId,
+                acceptedBy = caller,
                 status = req.Status.ToString()
             });
             await _hubContext.Clients.User(req.RequestedForUserId.ToString()).SendAsync("RequestAccepted", new
             {
                 requestId = req.Id,
-                acceptedBy = userId,
+                acceptedBy = caller,
                 status = req.Status.ToString()
             });
 
-            var isReceiverOnline = _presenceService.IsUserConnected(req.RequestedByUserId.ToString());
+            var isReceiverOnline = _presenceService.IsUserConnected(nameof(RequestsHub), req.RequestedByUserId.ToString());
 
             if (!isReceiverOnline)
             {
@@ -179,6 +199,7 @@ namespace ServiceApp.Controllers
                 if (!string.IsNullOrEmpty(receiver?.ExpoPushToken))
                 {
                     await _pushService.SendPushAsync(
+                            recipientId: receiver.Id,
                             token: receiver.ExpoPushToken,
                             title: "تم قبول الطلب",
                             body: $"{req.RequestedForUser.Name} قبل طلبك",
@@ -210,12 +231,23 @@ namespace ServiceApp.Controllers
                 .Include(r => r.RequestedByUser)
                 .FirstOrDefaultAsync(r => r.Id == id);
             if (req == null) return NotFound(new{ code = REQUEST_NOT_FOUND });
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
+                req.RequestedForUserId != caller)
+                return Forbid();
+
 
             if (req.Status != RequestStatus.Pending && req.Status != RequestStatus.Accepted)
                 return BadRequest(new { code = INVALID_REQUEST_STATUS, message = "Request cannot be modified." });
 
             _db.ServiceRequests.Remove(req);
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync(HttpContext.RequestAborted);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Conflict(new { code = INVALID_REQUEST_STATUS, message = "The request changed. Refresh and try again." });
+            }
             await _hubContext.Clients.User(req.RequestedByUserId.ToString()).SendAsync("RequestRejected", new
             {
                 requestId = req.Id,
@@ -223,7 +255,7 @@ namespace ServiceApp.Controllers
             });
 
 
-            var isReceiverOnline = _presenceService.IsUserConnected(req.RequestedByUserId.ToString());
+            var isReceiverOnline = _presenceService.IsUserConnected(nameof(RequestsHub), req.RequestedByUserId.ToString());
 
             if (!isReceiverOnline)
             {
@@ -232,6 +264,7 @@ namespace ServiceApp.Controllers
                 if (!string.IsNullOrEmpty(receiver?.ExpoPushToken))
                 {
                     await _pushService.SendPushAsync(
+                            recipientId: receiver.Id,
                             token: receiver.ExpoPushToken,
                             title: "تم رفض الطلب",
                             body: $"قام {req.RequestedForUser.Name} برفض طلبكم.",
@@ -257,29 +290,45 @@ namespace ServiceApp.Controllers
                 .Include(r => r.RequestedByUser)
                 .FirstOrDefaultAsync(r => r.Id == id);
             if (req == null) return NotFound();
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
+                (req.RequestedByUserId != caller && req.RequestedForUserId != caller))
+                return Forbid();
+
+
+            if (req.Status is not (RequestStatus.Pending or RequestStatus.Accepted))
+                return BadRequest(new { code = INVALID_REQUEST_STATUS, message = "Request cannot be modified." });
 
             req.Status = RequestStatus.Canceled;
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync(HttpContext.RequestAborted);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Conflict(new { code = INVALID_REQUEST_STATUS, message = "The request changed. Refresh and try again." });
+            }
 
-            await _hubContext.Clients.User(req.RequestedForUserId.ToString()).SendAsync("RequestCanceled", new
+            var counterpartId = caller == req.RequestedByUserId ? req.RequestedForUserId : req.RequestedByUserId;
+            await _hubContext.Clients.User(counterpartId.ToString()).SendAsync("RequestCanceled", new
             {
                 requestId = req.Id,
                 status = req.Status.ToString()
             });
 
 
-            var isReceiverOnline = _presenceService.IsUserConnected(req.RequestedByUserId.ToString());
+            var isReceiverOnline = _presenceService.IsUserConnected(nameof(RequestsHub), counterpartId.ToString());
 
             if (!isReceiverOnline)
             {
-                var receiver = await _db.Users.FindAsync(req.RequestedByUserId);
+                var receiver = await _db.Users.FindAsync(counterpartId);
 
                 if (!string.IsNullOrEmpty(receiver?.ExpoPushToken))
                 {
                     await _pushService.SendPushAsync(
+                            recipientId: receiver.Id,
                             token: receiver.ExpoPushToken,
                             title: "تم إلغاء الطلب",
-                            body: $"قام {req.RequestedForUser.Name} بإلغاء طلبكم.",
+                            body: "تم إلغاء طلب الخدمة.",
                             data: new { req.RequestedForUserId },
                             type: NotificationType.Alert
                         );
@@ -301,10 +350,24 @@ namespace ServiceApp.Controllers
                 .Include(r => r.RequestedByUser)
                 .FirstOrDefaultAsync(r => r.Id == id);
             if (req == null) return NotFound();
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var caller) ||
+                req.RequestedForUserId != caller)
+                return Forbid();
+
+
+            if (req.Status != RequestStatus.Accepted)
+                return BadRequest(new { code = INVALID_REQUEST_STATUS, message = "Request must be accepted first." });
 
             req.Status = RequestStatus.Completed;
             req.CompletedTime = DateTime.Now;
-            await _db.SaveChangesAsync();
+            try
+            {
+                await _db.SaveChangesAsync(HttpContext.RequestAborted);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Conflict(new { code = INVALID_REQUEST_STATUS, message = "The request changed. Refresh and try again." });
+            }
             await _hubContext.Clients.User(req.RequestedByUserId.ToString()).SendAsync("RequestCompleted", new
             {
                 requestId = req.Id,
@@ -320,7 +383,7 @@ namespace ServiceApp.Controllers
             });
 
 
-            var isReceiverOnline = _presenceService.IsUserConnected(req.RequestedByUserId.ToString());
+            var isReceiverOnline = _presenceService.IsUserConnected(nameof(RequestsHub), req.RequestedByUserId.ToString());
 
             if (!isReceiverOnline)
             {
@@ -329,6 +392,7 @@ namespace ServiceApp.Controllers
                 if (!string.IsNullOrEmpty(receiver?.ExpoPushToken))
                 {
                     await _pushService.SendPushAsync(
+                            recipientId: receiver.Id,
                             token: receiver.ExpoPushToken,
                             title: "تم إتمام الطلب",
                             body: $"قام {req.RequestedForUser.Name} بإتمام طلبكم.",
@@ -354,15 +418,12 @@ namespace ServiceApp.Controllers
             if (string.IsNullOrEmpty(userIdClaim))
                 return Unauthorized(new { code = UNAUTHORIZED, message = "User not authenticated." });
             var workerId = Guid.Parse(userIdClaim);
-            var activeStatuses = new[] { RequestStatus.Pending, RequestStatus.Accepted };
-
-            var requests = await _db.ServiceRequests
+            var requests = await _db.ServiceRequests.AsNoTracking()
                 .Where(r => r.RequestedForUserId == workerId)
                 .Where(r=> r.Status == RequestStatus.Pending || r.Status == RequestStatus.Accepted)
                 .Include(r => r.RequestedByUser)
                 .Include(r => r.RequestedForUser)
-                .OrderByDescending(r => activeStatuses.Contains(r.Status))
-                .ThenByDescending(r => r.RequestedTime)
+                .OrderByDescending(r => r.RequestedTime)
                 .ToListAsync();
 
             var reportedUserIds = await _db.Reports
@@ -425,16 +486,15 @@ namespace ServiceApp.Controllers
             var activeStatuses = new[] { RequestStatus.Pending, RequestStatus.Accepted };
             var Id = Guid.Parse(userIdClaim);
 
-            var requests = await (isLog ? _db.ServiceRequests.Where(r => (r.RequestedByUserId == Id || r.RequestedForUserId == Id )&& !activeStatuses.Contains(r.Status))
+            var requests = await (isLog ? _db.ServiceRequests.AsNoTracking().Where(r => (r.RequestedByUserId == Id || r.RequestedForUserId == Id )&& !activeStatuses.Contains(r.Status))
                 .Include(r => r.RequestedByUser)
                 .Include(r => r.RequestedForUser)
                 .OrderByDescending(r => r.RequestedTime)
                 .ToListAsync()
-            : _db.ServiceRequests
+            : _db.ServiceRequests.AsNoTracking()
                 .Where(r => r.RequestedByUserId == Id && activeStatuses.Contains(r.Status))
                 .Include(r => r.RequestedByUser)
                 .Include(r => r.RequestedForUser)
-                .OrderByDescending(r => activeStatuses.Contains(r.Status))
                 .OrderByDescending(r => r.RequestedTime)
                 .ToListAsync());
 

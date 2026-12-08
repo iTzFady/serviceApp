@@ -68,7 +68,7 @@ export default function RequestWorker() {
     api
       .get(`/api/user/profile/${id}`)
       .then((res) => setWorker(res.data))
-      .catch((err) => console.log(err));
+      .catch(() => { if (__DEV__) console.warn("Network request failed."); });
   }, [id]);
   const onSubmit = (data) => {
     setLoading(true);

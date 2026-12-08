@@ -73,7 +73,7 @@ export default function Request() {
       api
         .get("/api/requests/getWorkerRequests")
         .then((res) => setRequests(res.data))
-        .catch((err) => console.error(err))
+        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
         .finally(() => setLoading(false));
     };
     fetchRequests();
@@ -86,7 +86,7 @@ export default function Request() {
         setRequests((prev) => [...prev, latest?.data]);
       }
     } catch (err) {
-      console.log(err);
+      if (__DEV__) console.warn("Application action failed.");
     }
   }, [events]);
 
@@ -105,7 +105,7 @@ export default function Request() {
           isAvailable: res.data.isAvailable,
         });
       })
-      .catch((err) => console.log(err))
+      .catch(() => { if (__DEV__) console.warn("Network request failed."); })
       .finally(() => setDisableSwitch(false));
   };
 

@@ -183,6 +183,7 @@ namespace ServiceApp.Migrations
                         .HasColumnType("timestamp without time zone");
 
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<DateTime>("dateTime")

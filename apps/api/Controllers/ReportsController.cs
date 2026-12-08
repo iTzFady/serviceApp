@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,15 +25,16 @@ namespace ServiceApp.Controllers
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var userId = Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return Unauthorized();
 
             if (userId == reportedUserId)
                 return BadRequest("You cannot report yourself.");
 
             var hasWorkedTogether = await _db.ServiceRequests.AnyAsync(r =>
-                r.RequestedByUserId == userId || r.RequestedForUserId == userId &&
-                r.RequestedForUserId == reportedUserId || r.RequestedByUserId == reportedUserId &&
-                r.Status == RequestStatus.Completed);
+                r.Status == RequestStatus.Completed &&
+                ((r.RequestedByUserId == userId && r.RequestedForUserId == reportedUserId) ||
+                 (r.RequestedForUserId == userId && r.RequestedByUserId == reportedUserId)));
 
             if (!hasWorkedTogether)
                 return BadRequest("You can only report a worker you have previously worked with.");

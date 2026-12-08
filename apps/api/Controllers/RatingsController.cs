@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ServiceApp.Data;
@@ -27,19 +27,14 @@ namespace ServiceApp.Controllers
             if (ratedUser == null)
                 return NotFound(new { message = "user not found." });
 
-            var userId = Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return Unauthorized();
 
             if (userId == ratedUser.Id)
                 return BadRequest("You cannot rate yourself.");
 
 
-            bool ratedExists = await _db.Users
-                .AnyAsync(r => r.Id == ratingDto.RatedUserId);
-
-
             var serviceRequest = await _db.ServiceRequests
-                .Include(r => r.RequestedByUser)
-                .Include(r => r.RequestedForUser)
                 .FirstOrDefaultAsync(r => r.Id == ratingDto.ServiceRequestId);
             if (serviceRequest == null)
                 return NotFound(new { message = "Service request not found" , code = REQUEST_NOT_FOUND });
@@ -48,6 +43,12 @@ namespace ServiceApp.Controllers
                 return BadRequest(new {message = "You can only rate completed service requests.", code = REQUEST_STILL_IN_PROGRESS });
             if (serviceRequest.RequestedByUserId != userId && serviceRequest.RequestedForUserId != userId)
                 return StatusCode(StatusCodes.Status403Forbidden, new { message = "You are not part of this service request" });
+
+            var counterpart = serviceRequest.RequestedByUserId == userId
+                ? serviceRequest.RequestedForUserId
+                : serviceRequest.RequestedByUserId;
+            if (ratingDto.RatedUserId != counterpart)
+                return BadRequest("Rate the other participant in this request.");
 
             bool ratingExists = await _db.Ratings
                 .AnyAsync(r => r.ServiceRequestId == ratingDto.ServiceRequestId && r.RatedByUserId == userId);

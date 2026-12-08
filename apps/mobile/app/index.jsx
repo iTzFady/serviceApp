@@ -7,7 +7,6 @@ import { useRequestsHub } from "@/context/RequestsHubContext";
 import { ThemeContext } from "@/context/ThemeContext";
 import { useToken } from "@/context/TokenContext";
 import { useUser } from "@/context/UserContext";
-import { useApi } from "@/hooks/useApi";
 import { useFetchUserData } from "@/hooks/useFetchUserData";
 import { fonts } from "@/theme/fonts";
 import { centerContainer, shadow } from "@/theme/styles";
@@ -31,17 +30,15 @@ const logo = require("../assets/images/logo.png");
 export default function Index() {
   const { user } = useUser();
   const { token, setToken } = useToken();
-  const { workers, requests, loading, setRequests, setWorkers } =
+  const { workers, requests, loading, refreshing, failed, refresh, setRequests } =
     useFetchUserData();
   const { events } = useRequestsHub();
   const { colorScheme } = useContext(ThemeContext);
   const [selectedChip, setSelectedChip] = useState(null);
   const [currentRegion, setCurrentRegion] = useState(null);
   const [showUserModal, setShowUserModal] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
   const router = useRouter();
-  const api = useApi();
   useEffect(() => {
     const checkToken = async () => {
       if (!token) {
@@ -84,7 +81,7 @@ export default function Index() {
         }
       });
     } catch (err) {
-      console.log(err);
+      if (__DEV__) console.warn("Application action failed.");
     }
   }, [events]);
 
@@ -132,20 +129,12 @@ export default function Index() {
     },
     [router]
   );
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    setTimeout(() => {
-      api
-        .get("/api/user/workers")
-        .then((res) => setWorkers(res.data))
-        .catch((err) => console.error(err))
-        .finally(() => setRefreshing(false));
-    }, 1500);
-  }, []);
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.topStyle}>
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="قائمة الحساب"
           style={styles.modalButton}
           onPress={() => setShowUserModal(true)}
         >
@@ -159,6 +148,8 @@ export default function Index() {
 
         {user?.role === "Worker" ? (
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="طلبات العمل"
             style={styles.settingsButton}
             onPress={() => router.push("/workerRequests")}
           >
@@ -215,11 +206,19 @@ export default function Index() {
           <Text style={styles.categoryLeftText}>متاح الان</Text>
         </View>
       </View>
+      {failed && (
+        <View style={styles.category} accessibilityLiveRegion="polite">
+          <Text>تعذر تحميل البيانات. تحقق من الاتصال.</Text>
+          <TouchableOpacity accessibilityRole="button" onPress={refresh}>
+            <Text>حاول مرة أخرى</Text>
+          </TouchableOpacity>
+        </View>
+      )}
       {loading ? (
         <View style={centerContainer}>
           <ActivityIndicator size="large" color="green" />
         </View>
-      ) : !filteredWorkers.length ? (
+      ) : !filteredWorkers.length && !failed ? (
         <View style={centerContainer}>
           <Text style={{ fontFamily: fonts.light }}>
             لا يوجد صنايعية في الوقت الحالي
@@ -241,7 +240,7 @@ export default function Index() {
           updateCellsBatchingPeriod={50}
           ListFooterComponent={<View style={{ height: 20 }} />}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
           }
         />
       )}

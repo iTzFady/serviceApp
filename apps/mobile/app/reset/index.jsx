@@ -23,7 +23,7 @@ const logo = require("../../assets/images/logo.png");
 export default function ResetPasswordPage() {
   const api = useApi();
   const router = useRouter();
-  const { token, email } = useLocalSearchParams();
+  const { token } = useLocalSearchParams();
   const [showPassword, setShowPassword] = useState(true);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -54,8 +54,8 @@ export default function ResetPasswordPage() {
 
     try {
       setLoading(true);
-      await api.post(`/api/user/reset-password?token=${token}&email=${email}`, {
-        newPassword: password,
+      await api.post("/api/user/reset-password", { newPassword: password, confirmPassword: confirm }, {
+        params: { token },
       });
 
       Toast.show({
@@ -66,7 +66,7 @@ export default function ResetPasswordPage() {
         text2Style: { textAlign: "right" },
       });
       router.replace("/login");
-    } catch (err) {
+    } catch {
       Toast.show({
         type: "error",
         text1: "حدث خطأ",

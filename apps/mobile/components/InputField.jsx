@@ -26,6 +26,7 @@ export default function InputField({
       >
         <View style={styles.TextFieldContainer}>
           <TextInput
+            accessibilityLabel={text || placeholder}
             style={[styles.TextField, textStyle]}
             autoCapitalize={autoCapitalize}
             autoComplete={autoComplete}

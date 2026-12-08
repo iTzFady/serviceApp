@@ -3,18 +3,8 @@
   "isRoot": true,
   "tools": {
     "dotnet-ef": {
-      "version": "9.0.9",
-      "commands": [
-        "dotnet-ef"
-      ],
-      "rollForward": false
-    },
-    "microsoft.dotnet-msidentity": {
-      "version": "2.0.8",
-      "commands": [
-        "dotnet-msidentity"
-      ],
-      "rollForward": false
+      "version": "10.0.13",
+      "commands": ["dotnet-ef"]
     }
   }
 }

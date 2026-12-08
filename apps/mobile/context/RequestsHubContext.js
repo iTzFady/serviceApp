@@ -9,8 +9,8 @@ export const RequestsHubProvider = ({ token, children }) => {
   const [events, setEvents] = useState([]);
 
   useEffect(() => {
+    setEvents([]);
     if (!token) return;
-    let isMounted = true;
     const newConnection = new HubConnectionBuilder()
       .withUrl(`${apiUrl}/hubs/requests`, {
         accessTokenFactory: () => token.trim(),
@@ -21,44 +21,35 @@ export const RequestsHubProvider = ({ token, children }) => {
     connectionRef.current = newConnection;
 
     newConnection.on("NewRequestCreated", (data) => {
-      setEvents((prev) => [...prev, { type: "NewRequest", data }]);
+      setEvents((prev) => [...prev.slice(-49), { type: "NewRequest", data }]);
     });
     newConnection.on("RequestAccepted", (data) => {
-      setEvents((prev) => [...prev, { type: "Accepted", data }]);
+      setEvents((prev) => [...prev.slice(-49), { type: "Accepted", data }]);
     });
 
     newConnection.on("RequestCompleted", (data) => {
-      setEvents((prev) => [...prev, { type: "Completed", data }]);
+      setEvents((prev) => [...prev.slice(-49), { type: "Completed", data }]);
     });
 
-    newConnection.on("RequestCancelled", (data) => {
-      setEvents((prev) => [...prev, { type: "Cancelled", data }]);
+    newConnection.on("RequestCanceled", (data) => {
+      setEvents((prev) => [...prev.slice(-49), { type: "Cancelled", data }]);
     });
 
     newConnection.on("RequestRejected", (data) => {
-      setEvents((prev) => [...prev, { type: "Rejected", data }]);
+      setEvents((prev) => [...prev.slice(-49), { type: "Rejected", data }]);
     });
 
-    const startConnection = async () => {
-      try {
-        await newConnection.start();
-        if (!isMounted) {
-          await newConnection.stop();
-          return;
-        }
-      } catch (err) {
-        console.log(err);
-      }
-    };
-    startConnection();
+    void newConnection.start().catch(() => {
+      if (__DEV__) console.warn("Request notifications could not connect.");
+    });
     return () => {
-      isMounted = false;
-      if (connectionRef.current) {
-        connectionRef.current
-          .stop()
-          .then(() => console.log("Disconnected"))
-          .catch((err) => console.log(err));
-      }
+      newConnection.off("NewRequestCreated");
+      newConnection.off("RequestAccepted");
+      newConnection.off("RequestCompleted");
+      newConnection.off("RequestCanceled");
+      newConnection.off("RequestRejected");
+      connectionRef.current = null;
+      void newConnection.stop().catch(() => {});
     };
   }, [token]);
 

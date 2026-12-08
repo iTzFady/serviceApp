@@ -1,0 +1,6 @@
+**/bin
+**/obj
+.env*
+wwwroot/chat
+wwwroot/uploads
+wwwroot/profilePictures

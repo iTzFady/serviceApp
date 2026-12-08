@@ -1,54 +1,64 @@
 import { useToken } from "@/context/TokenContext";
 import { useUser } from "@/context/UserContext";
-import NetInfo from "@react-native-community/netinfo";
-import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { Alert, BackHandler } from "react-native";
-import Toast from "react-native-toast-message";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApi } from "./useApi";
+
 export const useFetchUserData = () => {
   const { updateUser } = useUser();
-  const { removeToken } = useToken();
+  const { token } = useToken();
+  const api = useApi();
+  const pending = useRef(null);
+  const loaded = useRef(false);
   const [workers, setWorkers] = useState([]);
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(false);
-  const api = useApi();
-  const router = useRouter();
-  useEffect(() => {
-    const fetchData = async () => {
-      setLoading(true);
-      const netState = await NetInfo.fetch();
-      if (!netState.isConnected) {
-        Alert.alert(
-          "لا يوجد اتصال بالإنترنت",
-          "يرجى التحقق من اتصالك بالإنترنت. سيتم إغلاق التطبيق.",
-          [{ text: "حسناً", onPress: () => BackHandler.exitApp() }]
-        );
-        return;
-      }
+  const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-      Promise.all([
-        api.get("/api/user/me"),
-        api.get("/api/user/workers"),
-        api.get("/api/requests/getClientRequests"),
-      ])
-        .then(([me, workers, requests]) => {
-          updateUser(me.data);
-          setWorkers(workers.data);
-          setRequests(requests.data);
-        })
-        .catch((err) => {
-          Toast.show({
-            type: "error",
-            text1: "انتهت الجلسة",
-            text2: "يجب تسجيل الدخول مرة أخرى لأن الجلسة انتهت.",
-          });
-          removeToken();
-          router.replace("/login");
-        })
-        .finally(() => setLoading(false));
+  const refresh = useCallback(async () => {
+    if (!token || pending.current) return;
+
+    const abort = new AbortController();
+    pending.current = abort;
+    (loaded.current ? setRefreshing : setLoading)(true);
+    setFailed(false);
+
+    try {
+      const options = { signal: abort.signal };
+      const [profile, directory, activeRequests] = await Promise.all([
+        api.get("/api/user/me", options),
+        api.get("/api/user/workers", options),
+        api.get("/api/requests/getClientRequests", options),
+      ]);
+      if (abort.signal.aborted) return;
+      updateUser(profile.data);
+      setWorkers(directory.data);
+      setRequests(activeRequests.data);
+      loaded.current = true;
+    } catch (error) {
+      if (!abort.signal.aborted && error.response?.status !== 401) setFailed(true);
+    } finally {
+      if (pending.current === abort) {
+        pending.current = null;
+        setLoading(false);
+        setRefreshing(false);
+      }
+      abort.abort();
+    }
+  }, [api, token, updateUser]);
+
+  useEffect(() => {
+    loaded.current = false;
+    setWorkers([]);
+    setRequests([]);
+    setRefreshing(false);
+    setLoading(false);
+    void refresh();
+    return () => {
+      pending.current?.abort();
+      pending.current = null;
     };
-    fetchData();
-  }, []);
-  return { workers, requests, loading, setRequests, setWorkers };
+  }, [refresh]);
+
+  return { workers, requests, loading, refreshing, failed, refresh, setRequests };
 };

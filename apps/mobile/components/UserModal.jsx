@@ -72,10 +72,10 @@ export default function RequestModal({ show, setShow, userType = "worker" }) {
           onPress: async () => {
             try {
               api.delete("/api/user/deleteToken");
-              await removeToken("userToken");
+              await removeToken();
               updateUser(null);
             } catch (err) {
-              console.log(err.code);
+              if (__DEV__) console.warn("Application action failed.");
               Toast.show({
                 type: "success",
                 text1: " حدث خطا ما",

@@ -49,7 +49,7 @@ export default function ForgotPasswordPage() {
         text2Style: { textAlign: "right" },
       });
     } catch (err) {
-      console.log(err);
+      if (__DEV__) console.warn("Application action failed.");
       Toast.show({
         type: "error",
         text1: "حدث خطأ",

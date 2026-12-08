@@ -1,4 +1,7 @@
-﻿using ApiResponseCode;
+using Microsoft.AspNetCore.RateLimiting;
+using System.Text.Encodings.Web;
+using ServiceApp.Services;
+using ApiResponseCode;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -34,6 +37,8 @@ namespace ServiceApp.Controllers
             _emailService = emailService;
         }
 
+        [EnableRateLimiting("account")]
+        [RequestSizeLimit(ImageUploads.MaxFileSize + 65536)]
         [HttpPost("register")]
         public async Task<IActionResult> CreateUser([FromForm] RegisterDto registerRequest , [FromForm] List<IFormFile>? profilePic )
         {
@@ -44,6 +49,9 @@ namespace ServiceApp.Controllers
             }
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
+
+            if (registerRequest.Role is not (UserRole.Client or UserRole.Worker))
+                return BadRequest("Unsupported registration role.");
 
             if (await _db.Users.AnyAsync(u => u.Email == registerRequest.Email))
                 return BadRequest(new { message = "Email already registered", code = EMAIL_ALREADY_EXISTS });
@@ -63,16 +71,18 @@ namespace ServiceApp.Controllers
             }
             string? imagePaths = null;
 
-            if (profilePic != null && profilePic.Any())
+            if (profilePic is { Count: > 0 })
             {
-                var uploadDir = Path.Combine("wwwroot", "profilePictures");
-                Directory.CreateDirectory(uploadDir);
-                var image = profilePic.First();
-                var fileName = $"{Guid.NewGuid()}_{Path.GetFileName(image.FileName)}";
-                var savePath = Path.Combine(uploadDir, fileName);
-                using var stream = new FileStream(savePath, FileMode.Create);
-                await image.CopyToAsync(stream);
-                imagePaths = $"/profilePictures/{fileName}";
+                var cancellationToken = HttpContext.RequestAborted;
+                var extension = profilePic.Count == 1
+                    ? await ImageUploads.DetectExtensionAsync(profilePic[0], cancellationToken)
+                    : null;
+                if (extension is null)
+                    return BadRequest("Choose one JPEG, PNG or WebP image up to 5 MB.");
+
+                var environment = HttpContext.RequestServices.GetRequiredService<IWebHostEnvironment>();
+                imagePaths = await ImageUploads.SaveAsync(profilePic[0], extension,
+                    environment.WebRootPath, "profilePictures", cancellationToken);
             }
             var user = new User
             {
@@ -100,6 +110,7 @@ namespace ServiceApp.Controllers
         }
 
 
+        [EnableRateLimiting("account")]
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginDto request)
         {
@@ -107,7 +118,6 @@ namespace ServiceApp.Controllers
             if (!ModelState.IsValid)
                 return BadRequest(ModelState);
 
-            var jwtKey = Environment.GetEnvironmentVariable("JWT__KEY");
             var user = await _db.Users
         .FirstOrDefaultAsync(u => u.Email == request.Email);
             if (user == null)
@@ -140,6 +150,7 @@ namespace ServiceApp.Controllers
                 code = LOGIN_SUCCESSFUL
             });
         }
+        [EnableRateLimiting("account")]
         [HttpGet("confirm-email")]
         public async Task<IActionResult> ConfirmEmail([FromQuery] ConfirmEmailDto dto)
         {
@@ -157,39 +168,69 @@ namespace ServiceApp.Controllers
             await _db.SaveChangesAsync();
             return Ok("Email confirmed successfully");
         }
+        [EnableRateLimiting("account")]
         [HttpPost("forgot-password")]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto dto)
         {
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == dto.Email);
+            const string acknowledgement = "If an account with this email exists, a password reset link has been sent";
+            var cancellationToken = HttpContext.RequestAborted;
+            var clientUrl = _config["CLIENT_URL"];
+            if (!Uri.TryCreate(clientUrl, UriKind.Absolute, out var clientUri) ||
+                (clientUri.Scheme != Uri.UriSchemeHttps &&
+                 !(clientUri.Scheme == Uri.UriSchemeHttp && clientUri.IsLoopback)))
+                return Problem(statusCode: 503, title: "Password reset is unavailable.");
+
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == dto.Email, cancellationToken);
             if (user == null)
-                return Ok();
-            user.PasswordResetToken = GenerateToken();
-            user.PasswordResetTokenExpiry = DateTime.UtcNow.AddHours(1);
-            await _db.SaveChangesAsync();
-            var resetLink = $"{Environment.GetEnvironmentVariable("CLIENT_URL")}/api/user/reset-password?token={user.PasswordResetToken}&email={user.Email}";
-            await _emailService.SendEmailAsync(
-                user.Email,
-                "Reset your password",
-                $"Please reset your password by clicking <a href='{resetLink}'>here</a>"
-            );
-            return Ok("If an account with this email exists, a password reset link has been sent");
+                return Ok(acknowledgement);
+
+            var token = GenerateToken();
+            user.PasswordResetToken = HashResetToken(token);
+            user.PasswordResetTokenExpiry = DateTime.SpecifyKind(DateTime.UtcNow.AddHours(1), DateTimeKind.Unspecified);
+            await _db.SaveChangesAsync(cancellationToken);
+            var resetLink = HtmlEncoder.Default.Encode($"{clientUrl!.TrimEnd('/')}/reset?token={Uri.EscapeDataString(token)}");
+            try
+            {
+                await _emailService.SendEmailAsync(user.Email, "Reset your password",
+                    $"Please reset your password by clicking <a href='{resetLink}'>here</a>");
+            }
+            catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException)
+            {
+                HttpContext.RequestServices.GetRequiredService<ILogger<UserController>>()
+                    .LogWarning("Password reset email could not be delivered.");
+            }
+
+            return Ok(acknowledgement);
         }
+
+        [EnableRateLimiting("account")]
         [HttpPost("reset-password")]
-        public async Task<IActionResult> ResetPassword([FromQuery] string token, [FromBody] ResetPasswordDto dto)
+        public async Task<IActionResult> ResetPassword([FromQuery] string token, [FromBody] ResetPasswordDto dto,
+            CancellationToken cancellationToken)
         {
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.PasswordResetToken == token);
-            if (user == null)
+            if (string.IsNullOrWhiteSpace(token) || token.Length > 128)
                 return BadRequest("Invalid or expired token");
-            if (user.PasswordResetTokenExpiry < DateTime.UtcNow)
-                return BadRequest("Token has expired");
-            if (dto.NewPassword != dto.ConfirmPassword)
-                return BadRequest("Password don't match");
-            user.Password = _passwordHasher.HashPassword(user, dto.NewPassword);
-            user.PasswordResetToken = null;
-            user.PasswordResetTokenExpiry = null;
-            await _db.SaveChangesAsync();
-            return Ok("Password has been changed successfully");
+
+            var tokenHash = HashResetToken(token);
+            var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
+            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(
+                u => u.PasswordResetToken == tokenHash && u.PasswordResetTokenExpiry > now, cancellationToken);
+            if (user is null)
+                return BadRequest("Invalid or expired token");
+
+            var password = _passwordHasher.HashPassword(user, dto.NewPassword);
+            var updated = await _db.Users.Where(u => u.Id == user.Id && u.PasswordResetToken == tokenHash &&
+                u.PasswordResetTokenExpiry > now).ExecuteUpdateAsync(setters => setters
+                    .SetProperty(u => u.Password, password)
+                    .SetProperty(u => u.PasswordResetToken, (string?)null)
+                    .SetProperty(u => u.PasswordResetTokenExpiry, (DateTime?)null), cancellationToken);
+
+            return updated == 1 ? Ok("Password has been changed successfully") : BadRequest("Invalid or expired token");
         }
+
+        private static string HashResetToken(string token) =>
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
         private string GenerateJwtToken(User user)
         {
             var claims = new[]
@@ -214,7 +255,7 @@ namespace ServiceApp.Controllers
         }
         [Authorize]
         [HttpGet("workers")]
-        public async Task<IActionResult> GetAvailableWorkers([FromQuery] bool allWorkers = false)
+        public async Task<IActionResult> GetAvailableWorkers(CancellationToken cancellationToken, [FromQuery] bool allWorkers = false)
         {
             var userIdClaim = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
@@ -223,7 +264,9 @@ namespace ServiceApp.Controllers
 
             var currentUserId = Guid.Parse(userIdClaim);
 
-            var query = _db.Users.Where(allWorkers ? u => u.Role == UserRole.Worker && u.Id != currentUserId : u => u.Role == UserRole.Worker && u.IsAvailable == true && u.Id != currentUserId)
+            var query = _db.Users.AsNoTracking()
+                .Where(u => u.Role == UserRole.Worker && u.Id != currentUserId && !u.IsBanned &&
+                    (allWorkers || u.IsAvailable == true))
                                 .Select(u => new
                                 {
                                     u.Id,
@@ -236,7 +279,7 @@ namespace ServiceApp.Controllers
                                         .Where(r => r.RatedUserId == u.Id)
                                         .Average(r => (double?)r.Stars) ?? 0.0,
                                 });
-            var workers = await query.ToListAsync();
+            var workers = await query.ToListAsync(cancellationToken);
             return Ok(workers);
         }
 
@@ -262,9 +305,9 @@ namespace ServiceApp.Controllers
                 role = role,
                 isAvailable = user.IsAvailable,
                 profilePictureUrl = user.profilePictureUrl,
-                rating = _db.Ratings
-                            .Where(r => r.RatedUserId.ToString() == userId)
-                            .Average(r => (double?)r.Stars) ?? 0.0,
+                rating = await _db.Ratings
+                            .Where(r => r.RatedUserId == id)
+                            .AverageAsync(r => (double?)r.Stars, HttpContext.RequestAborted) ?? 0.0,
             });
         }
         [HttpGet("profile/{id}")]
@@ -280,9 +323,9 @@ namespace ServiceApp.Controllers
                 isAvailable = user.IsAvailable,
                 specialty = user.WorkerSpecialty,
                 profilePictureUrl = user.profilePictureUrl,
-                rating = _db.Ratings
-                                .Where(r => r.RatedUserId.ToString() == id.ToString())
-                                .Average(r => (double?)r.Stars) ?? 0.0,
+                rating = await _db.Ratings
+                                .Where(r => r.RatedUserId == id)
+                                .AverageAsync(r => (double?)r.Stars, HttpContext.RequestAborted) ?? 0.0,
             });
         }
 
@@ -291,7 +334,8 @@ namespace ServiceApp.Controllers
         [HttpPut("availability")]
         public async Task<IActionResult> UpdateAvailability([FromBody] bool isAvailable)
         {
-            var userId = Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return Unauthorized();
             var worker = await _db.Users.FindAsync(userId);
 
             if (worker == null)
@@ -304,7 +348,10 @@ namespace ServiceApp.Controllers
         }
         [Authorize(Roles = "Admin")]
         [HttpGet]
-        public async Task<IActionResult> GetAll() => Ok(await _db.Users.ToListAsync());
+        public async Task<IActionResult> GetAll(CancellationToken cancellationToken) =>
+            Ok(await _db.Users.AsNoTracking()
+                .Select(user => new { user.Id, user.Name, user.Role, user.IsAvailable, user.IsBanned })
+                .ToListAsync(cancellationToken));
 
         private string GenerateToken()
         {
@@ -314,6 +361,7 @@ namespace ServiceApp.Controllers
         }
 
 
+        [Authorize]
         [HttpPost("pushToken")]
         public async Task<IActionResult> SavePushToken([FromBody] NotificationTokenDto dto)
         {
@@ -338,6 +386,7 @@ namespace ServiceApp.Controllers
             await _db.SaveChangesAsync();
             return Ok();
         }
+        [Authorize]
         [HttpDelete("deleteToken")]
         public async Task<IActionResult> UnregisterToken()
         {

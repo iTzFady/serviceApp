@@ -82,7 +82,7 @@ export default function RequestLog() {
       api
         .get("/api/requests/getClientRequests", { headers: { isLog: true } })
         .then((res) => setRequests(res.data))
-        .catch((err) => console.error(err))
+        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
         .finally(() => setLoading(false));
     };
     fetchRequests();

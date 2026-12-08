@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using ServiceApp.Models.Enums;
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
@@ -21,7 +21,7 @@ namespace ServiceApp.Models
         public DateTime? EmailConfirmationTokenExpiry { get; set; }
 
         [Required]
-        public string Password { get; set; }
+        public string Password { get; set; } = string.Empty;
         public string? PasswordResetToken { get; set; }
         [Column(TypeName = "timestamp without time zone")]
         public DateTime? PasswordResetTokenExpiry { get; set; }

@@ -1,36 +1,43 @@
-﻿using System.Collections.Concurrent;
+namespace ServiceApp.Services;
 
-namespace ServiceApp.Services
+public class PresenceService
 {
-    public class PresenceService
+    private readonly object _gate = new();
+    private readonly Dictionary<(string Hub, string User), HashSet<string>> _connections = [];
+
+    public bool AddConnection(string hub, string user, string connection)
     {
-
-            private readonly ConcurrentDictionary<string, string> _onlineUsers = new();
-
-            public void AddUser(string userId, string connectionId)
+        lock (_gate)
+        {
+            var key = (hub, user);
+            if (_connections.TryGetValue(key, out var connections))
             {
-                _onlineUsers[userId] = connectionId;
+                connections.Add(connection);
+                return false;
             }
 
-            public void RemoveUser(string userId)
-            {
-                _onlineUsers.TryRemove(userId, out _);
-            }
-
-            public bool IsUserConnected(string userId)
-            {
-                return _onlineUsers.ContainsKey(userId);
-            }
-
-            public string? GetConnectionId(string userId)
-            {
-                _onlineUsers.TryGetValue(userId, out var connectionId);
-                return connectionId;
-            }
-
-            public IEnumerable<string> GetAllOnlineUsers()
-            {
-                return _onlineUsers.Keys;
-            }
+            _connections.Add(key, [connection]);
+            return true;
         }
+    }
+
+    public bool RemoveConnection(string hub, string user, string connection)
+    {
+        lock (_gate)
+        {
+            var key = (hub, user);
+            if (!_connections.TryGetValue(key, out var connections) ||
+                !connections.Remove(connection) || connections.Count > 0)
+                return false;
+
+            _connections.Remove(key);
+            return true;
+        }
+    }
+
+    public bool IsUserConnected(string hub, string user)
+    {
+        lock (_gate)
+            return _connections.ContainsKey((hub, user));
+    }
 }

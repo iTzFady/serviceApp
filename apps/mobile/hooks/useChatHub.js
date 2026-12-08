@@ -1,21 +1,37 @@
 import * as SignalR from "@microsoft/signalr";
 import * as ImagePicker from "expo-image-picker";
 import { useEffect, useRef, useState } from "react";
-import { LayoutAnimation } from "react-native";
 import Toast from "react-native-toast-message";
 import { useApi } from "./useApi";
+import { mergeChatMessages } from "@/utility/chatMessages.mjs";
 
 export default function useChatHub({ apiUrl, token, userId, receiverId }) {
   const [connection, setConnection] = useState(null);
   const [messages, setMessages] = useState([]);
   const [isTyping, setIsTyping] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [imageUploading, setImageUploading] = useState(false);
+  const [sending, setSending] = useState(false);
   const api = useApi();
   const typingTimeout = useRef(null);
+  const lastTyping = useRef(0);
+  const pendingRead = useRef(new Set());
+  const pendingSend = useRef(false);
+  const pendingImage = useRef(false);
 
   useEffect(() => {
+    setConnection(null);
+    setMessages([]);
+    setIsTyping(false);
+    setHistoryFailed(false);
+    setLoading(false);
+    const readRequests = pendingRead.current;
+    readRequests.clear();
     if (!token || !userId || !receiverId) return;
+
+    const abort = new AbortController();
 
     let hubConnection = new SignalR.HubConnectionBuilder()
       .withUrl(`${apiUrl}/hubs/chat`, {
@@ -34,8 +50,9 @@ export default function useChatHub({ apiUrl, token, userId, receiverId }) {
       messageId,
       isImage = false
     ) => {
-      if (senderId === receiverId && recId === userId) {
-        setMessages((prev) => [
+      if ((senderId === receiverId && recId === userId) ||
+          (senderId === userId && recId === receiverId)) {
+        setMessages((prev) => prev.some((entry) => entry.id === messageId) ? prev : [
           ...prev,
           { id: messageId, senderId, receiverId: recId, message, isImage },
         ]);
@@ -43,6 +60,7 @@ export default function useChatHub({ apiUrl, token, userId, receiverId }) {
     };
 
     const handleMessageRead = (messageId) => {
+      readRequests.delete(messageId);
       setMessages((prev) =>
         prev.map((msg) =>
           msg.id === messageId ? { ...msg, isRead: true } : msg
@@ -61,80 +79,84 @@ export default function useChatHub({ apiUrl, token, userId, receiverId }) {
     hubConnection.on("MessageRead", handleMessageRead);
     hubConnection.on("UserTyping", handleUserTyping);
 
-    const startConnection = async () => {
+    const loadHistory = async () => {
       try {
-        setLoading(true);
-        await hubConnection.start();
-        setConnection(hubConnection);
-        api
-          .get(`${apiUrl}/api/chat/${userId}/${receiverId}`)
-          .then((res) => setMessages(res.data))
-          .finally(() => setLoading(false));
-      } catch (err) {
-        console.error("SignalR connection error:", err);
+        const response = await api.get(`/api/chat/${userId}/${receiverId}`, { signal: abort.signal });
+        if (!abort.signal.aborted) {
+          setMessages((live) => mergeChatMessages(response.data, live));
+          setHistoryFailed(false);
+        }
+      } catch {
+        if (!abort.signal.aborted) setHistoryFailed(true);
       }
     };
 
-    startConnection();
+    hubConnection.onreconnected(loadHistory);
+    setLoading(true);
+    void (async () => {
+      try {
+        await hubConnection.start();
+        if (abort.signal.aborted) return;
+        setConnection(hubConnection);
+        await loadHistory();
+      } catch {
+        if (!abort.signal.aborted) setHistoryFailed(true);
+      } finally {
+        if (!abort.signal.aborted) setLoading(false);
+      }
+    })();
 
     return () => {
+      abort.abort();
+      clearTimeout(typingTimeout.current);
       hubConnection.off("ReceiveMessage");
       hubConnection.off("MessageRead");
       hubConnection.off("UserTyping");
-      hubConnection.stop();
+      void hubConnection.stop().catch(() => {});
     };
-  }, [apiUrl, token, userId, receiverId]);
+  }, [api, apiUrl, token, userId, receiverId, attempt]);
 
   useEffect(() => {
     if (!connection) return;
     messages.forEach((msg) => {
-      if (msg.senderId === receiverId && !msg.isRead) {
-        connection
-          .invoke("MarkAsRead", msg.id)
-          .catch((err) => console.log(err));
-      }
+      if (msg.senderId !== receiverId || msg.isRead || pendingRead.current.has(msg.id)) return;
+      pendingRead.current.add(msg.id);
+      void connection.invoke("MarkAsRead", msg.id).catch(() => pendingRead.current.delete(msg.id));
     });
   }, [messages, connection, receiverId]);
 
+  const showSendError = () => Toast.show({
+    type: "error",
+    text1: "تعذر الإرسال",
+    text2: "تحقق من الاتصال وحاول مرة أخرى.",
+  });
+
   const sendMessage = async (text) => {
-    if (!connection || !text.trim()) return;
+    if (!text.trim() || pendingSend.current) return false;
+    pendingSend.current = true;
+    setSending(true);
     try {
-      await connection.invoke(
-        "SendMessage",
-        userId,
-        receiverId,
-        text.trim(),
-        false
-      );
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Math.random().toString(),
-          senderId: userId,
-          receiverId: receiverId,
-          message: text.trim(),
-          isRead: false,
-        },
-      ]);
-    } catch (err) {
-      console.error("Send message failed:", err);
+      if (!connection) throw new Error("Chat unavailable");
+      await connection.invoke("SendMessage", userId, receiverId, text.trim(), false);
+      return true;
+    } catch {
+      showSendError();
+      return false;
+    } finally {
+      pendingSend.current = false;
+      setSending(false);
     }
   };
 
   const sendTyping = async () => {
-    if (connection) {
-      try {
-        await connection.invoke("Typing", userId, receiverId);
-      } catch (err) {
-        console.log("Typing failed:", err);
-      }
-    }
+    if (!connection || Date.now() - lastTyping.current < 1500) return;
+    lastTyping.current = Date.now();
+    await connection.invoke("Typing", userId, receiverId).catch(() => {});
   };
   const sendFileMessage = async () => {
-    if (!connection) return;
+    if (!connection || pendingImage.current) return;
+    pendingImage.current = true;
     try {
-      let result;
       const { status } =
         await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (status !== "granted") {
@@ -151,7 +173,7 @@ export default function useChatHub({ apiUrl, token, userId, receiverId }) {
         });
         return;
       }
-      result = await ImagePicker.launchImageLibraryAsync({
+      const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: "images",
         allowsEditing: true,
         quality: 0.8,
@@ -173,21 +195,10 @@ export default function useChatHub({ apiUrl, token, userId, receiverId }) {
       });
       const fileUrl = res.data.url;
       await connection.invoke("SendMessage", userId, receiverId, fileUrl, true);
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: Math.random().toString(),
-          senderId: userId,
-          receiverId: receiverId,
-          message: fileUrl,
-          isImage: true,
-          isRead: false,
-        },
-      ]);
-    } catch (err) {
-      console.log(err);
+    } catch {
+      showSendError();
     } finally {
+      pendingImage.current = false;
       setImageUploading(false);
     }
   };
@@ -195,9 +206,12 @@ export default function useChatHub({ apiUrl, token, userId, receiverId }) {
     messages,
     isTyping,
     sendMessage,
+    sending,
     sendTyping,
     sendFileMessage,
     messagesLoading: loading,
+    historyFailed,
+    retryHistory: () => setAttempt((value) => value + 1),
     imageUploading: imageUploading,
   };
 }

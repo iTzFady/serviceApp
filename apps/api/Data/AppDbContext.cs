@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using ServiceApp.Models;
 
 namespace ServiceApp.Data
@@ -19,9 +19,13 @@ namespace ServiceApp.Data
             modelBuilder.Entity<ServiceRequest>()
                 .Property(e => e.ImageUrls)
                 .HasConversion(
-                    v => string.Join(';', v),
+                    v => string.Join(';', v!),
                     v => v.Split(';', StringSplitOptions.RemoveEmptyEntries).ToList()
                 );
+
+            modelBuilder.Entity<ServiceRequest>()
+                .Property(request => request.Status)
+                .IsConcurrencyToken();
 
             modelBuilder.Entity<User>()
                 .Property(x => x.Id)

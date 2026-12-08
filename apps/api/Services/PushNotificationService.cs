@@ -1,22 +1,20 @@
-﻿using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.EntityFrameworkCore;
 using ServiceApp.Data;
 using ServiceApp.Models;
 using ServiceApp.Models.Enums;
-namespace ServiceApp.Services
+
+namespace ServiceApp.Services;
+
+public sealed class PushNotificationService(HttpClient client, AppDbContext db, ILogger<PushNotificationService> logger)
 {
-    public class PushNotificationService
+    public async Task SendPushAsync(Guid recipientId, string token, string title, string body,
+        NotificationType type, object? data = null)
     {
-        private readonly HttpClient _http;
-        private readonly AppDbContext _db;
-
-        public PushNotificationService(HttpClient http , AppDbContext db)
+        try
         {
-            _http = http;
-            _db = db;
-        }
-
-        public async Task<ExpoResponse?> SendPushAsync(string token, string title, string body, NotificationType type, object? data = null) {
-            var payload = new
+            using var response = await client.PostAsJsonAsync("https://exp.host/--/api/v2/push/send", new
             {
                 to = token,
                 title,
@@ -24,47 +22,43 @@ namespace ServiceApp.Services
                 sound = "default",
                 data = data ?? new { },
                 priority = "high"
-            };
-            var url = "https://exp.host/--/api/v2/push/send";
-            var response = await _http.PostAsJsonAsync(url, payload);
-            if (!response.IsSuccessStatusCode) { 
-                var text = await response.Content.ReadAsStringAsync();
-                return null;
-            }
-
-            var notificationOwner = await _db.Users
-                 .FirstOrDefaultAsync(r => r.ExpoPushToken == token );
-
-            if ( notificationOwner == null ) return null;
-
-            if (notificationOwner != null)
+            });
+            if (!response.IsSuccessStatusCode)
             {
-
-                var notification = new Notification
-                {
-                    Id = Guid.NewGuid(),
-                    UserId = notificationOwner.Id,
-                    Title = title,
-                    body = body,
-                    Data = data != null ? System.Text.Json.JsonSerializer.Serialize(data) : null,
-                    ReceivedAt = DateTime.Now,
-                };
-                _db.Notifications.Add(notification);
-
-                await _db.SaveChangesAsync();
+                logger.LogWarning("Push provider replied with HTTP {StatusCode}", (int)response.StatusCode);
+                return;
             }
-            var json = await response.Content.ReadFromJsonAsync<ExpoResponse>();
-            return json;
+
+            var ticket = await response.Content.ReadFromJsonAsync<ExpoTicket>();
+            if (ticket?.Data?.Status != "ok")
+            {
+                logger.LogWarning("Push provider rejected a notification.");
+                return;
+            }
+
+            if (!await db.Users.AnyAsync(user => user.Id == recipientId && user.ExpoPushToken == token))
+                return;
+
+            db.Notifications.Add(new Notification
+            {
+                Id = Guid.NewGuid(),
+                UserId = recipientId,
+                Title = title,
+                body = body,
+                Data = data is null ? null : JsonSerializer.Serialize(data),
+                ReceivedAt = DateTime.Now,
+                Type = type
+            });
+            await db.SaveChangesAsync();
+        }
+        catch (Exception exception) when (exception is HttpRequestException or JsonException or
+            OperationCanceledException or DbUpdateException)
+        {
+            logger.LogWarning("Push notification could not be delivered or stored. Failure type {FailureType}",
+                exception.GetType().Name);
         }
     }
 
-    public class ExpoResponse { public ExpoResponseData? data { get; set; } }
-    public class ExpoResponseData
-    {
-        public string? Status { get; set; }
-        public string? Id { get; set; }
-        public string? Message { get; set; }
-    }
+    private sealed record ExpoTicket([property: JsonPropertyName("data")] TicketData? Data);
+    private sealed record TicketData([property: JsonPropertyName("status")] string? Status);
 }
-
-

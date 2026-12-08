@@ -1,4 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ServiceApp.Models
@@ -12,10 +12,10 @@ namespace ServiceApp.Models
         [Required]
         public Guid ReportedByUserId { get; set; }
         [Required]
-        public string Reason { get; set; }
+        public string Reason { get; set; } = string.Empty;
         [Column(TypeName = "timestamp without time zone")]
         public DateTime CreatedAt { get; set; } = DateTime.Now;
-        public User ReportedByUser { get; set; }
-        public User ReportedUser { get; set; }
+        public User ReportedByUser { get; set; } = null!;
+        public User ReportedUser { get; set; } = null!;
     }
 }

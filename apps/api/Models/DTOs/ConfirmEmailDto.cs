@@ -3,9 +3,9 @@ using System.ComponentModel.DataAnnotations;
 public class ConfirmEmailDto
 {
     [Required]
-    public string Token { get; set; }
+    public string Token { get; set; } = string.Empty;
     [Required]
     [EmailAddress]
-    public string Email { get; set; }
+    public string Email { get; set; } = string.Empty;
 
 }

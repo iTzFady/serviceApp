@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ServiceApp.Data;
@@ -14,13 +14,14 @@ namespace ServiceApp.Controllers
         public NotificationsController(AppDbContext db) => _db = db;
         [HttpGet]
         [Authorize]
-        public async Task<IActionResult> GetUserNotifications()
+        public async Task<IActionResult> GetUserNotifications(CancellationToken cancellationToken)
         {
-            var userId = Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
-            var notifications = await _db.Notifications
+            if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+                return Unauthorized();
+            var notifications = await _db.Notifications.AsNoTracking()
                 .Where(n => n.UserId == userId)
                 .OrderByDescending(n => n.ReceivedAt)
-                .ToListAsync();
+                .ToListAsync(cancellationToken);
 
             return Ok(notifications);
         }

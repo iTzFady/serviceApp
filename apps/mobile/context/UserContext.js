@@ -5,9 +5,7 @@ const UserContext = createContext(null);
 export function UserProvider({ children }) {
   const [user, setUser] = useState(null);
 
-  const updateUser = (newUser) => {
-    setUser(newUser);
-  };
+  const updateUser = setUser;
   return (
     <UserContext.Provider value={{ user, updateUser }}>
       {children}

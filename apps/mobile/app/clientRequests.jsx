@@ -65,7 +65,7 @@ export default function Request() {
       api
         .get("/api/requests/getClientRequests")
         .then((res) => setRequests(res.data))
-        .catch((err) => console.error(err))
+        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
         .finally(() => setLoading(false));
     };
     fetchRequests();

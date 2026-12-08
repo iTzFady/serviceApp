@@ -46,7 +46,7 @@ export default function ChatScreen() {
     api
       .get(`/api/user/profile/${id}`)
       .then((res) => setWorker(res.data))
-      .catch((err) => console.log(err));
+      .catch(() => { if (__DEV__) console.warn("Network request failed."); });
   }, [id]);
   const open = (url) => {
     setSelectedImage({ uri: url });
@@ -70,9 +70,12 @@ export default function ChatScreen() {
     messages,
     isTyping,
     sendMessage,
+    sending,
     sendTyping,
     sendFileMessage,
     messagesLoading,
+    historyFailed,
+    retryHistory,
     imageUploading,
   } = useChatHub({
     apiUrl,
@@ -108,6 +111,8 @@ export default function ChatScreen() {
       <View style={styles.topStyle}>
         <View style={styles.topElement}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="رجوع"
             style={styles.backButton}
             onPress={() => router.back()}
           >
@@ -138,6 +143,13 @@ export default function ChatScreen() {
       >
         {messagesLoading ? (
           <ActivityIndicator size="small" style={centerContainer} />
+        ) : historyFailed && !messages.length ? (
+          <View style={centerContainer}>
+            <Text>تعذر تحميل المحادثة</Text>
+            <TouchableOpacity accessibilityRole="button" onPress={retryHistory}>
+              <Text>حاول مرة أخرى</Text>
+            </TouchableOpacity>
+          </View>
         ) : messages.length ? (
           <Animated.FlatList
             ref={messagesRef}
@@ -162,11 +174,12 @@ export default function ChatScreen() {
         {isTyping && <TypingBubble />}
         <View style={styles.bottomStyle}>
           <TouchableOpacity
-            onPress={() => {
-              sendMessage(text);
-              setText("");
+            accessibilityRole="button"
+            accessibilityLabel="إرسال الرسالة"
+            onPress={async () => {
+              if (await sendMessage(text)) setText((current) => current === text ? "" : current);
             }}
-            disabled={loading}
+            disabled={loading || sending || !text.trim()}
           >
             <MaterialIcons name="send" size={24} color="black" />
           </TouchableOpacity>
@@ -174,11 +187,13 @@ export default function ChatScreen() {
             style={styles.textInput}
             value={text}
             placeholder="اكتب رسالة..."
+            accessibilityLabel="الرسالة"
+            maxLength={4000}
             onChangeText={handleTyping}
             returnKeyType="send"
             enterKeyHint="send"
           />
-          <TouchableOpacity onPress={sendFileMessage} disabled={imageUploading}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="إرفاق صورة" onPress={sendFileMessage} disabled={imageUploading}>
             {imageUploading ? (
               <ActivityIndicator color="black" />
             ) : (

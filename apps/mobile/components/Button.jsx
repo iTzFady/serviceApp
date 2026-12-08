@@ -33,6 +33,9 @@ function Button({
           },
           style,
         ]}
+        accessibilityRole="button"
+        accessibilityLabel={text}
+        accessibilityState={{ disabled: Boolean(loading || disabled), busy: Boolean(loading) }}
         disabled={loading || disabled}
         onPress={onPressEvent}
       >

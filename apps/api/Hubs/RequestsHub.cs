@@ -1,41 +1,27 @@
-﻿using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.Authorization;
-using System.Threading.Tasks;
 using ServiceApp.Services;
-using ServiceApp.Data;
 
-namespace ServiceApp.Hubs
+namespace ServiceApp.Hubs;
+
+[Authorize]
+public class RequestsHub(PresenceService presence) : Hub
 {
-    [Authorize]
-    public class RequestsHub : Hub
+    public override async Task OnConnectedAsync()
     {
-        private readonly PresenceService _presenceService;
+        if (Context.UserIdentifier is { } userId &&
+            presence.AddConnection(nameof(RequestsHub), userId, Context.ConnectionId))
+            await Clients.All.SendAsync("UserOnline", userId);
 
-        public RequestsHub(PresenceService presenceService)
-        {
-            _presenceService = presenceService;
-        }
+        await base.OnConnectedAsync();
+    }
 
-        public override async Task OnConnectedAsync() { 
-            var userId = Context.User?.Identity?.Name;
-            if (!string.IsNullOrEmpty(userId))
-            {
-                _presenceService.AddUser(userId, Context.ConnectionId);
-                await Clients.All.SendAsync("UserOnline", userId);
-            }
-            await base.OnConnectedAsync();
-        }
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        if (Context.UserIdentifier is { } userId &&
+            presence.RemoveConnection(nameof(RequestsHub), userId, Context.ConnectionId))
+            await Clients.All.SendAsync("UserOffline", userId);
 
-        public override async Task OnDisconnectedAsync(Exception? exception)
-        {
-            var userId = Context.UserIdentifier ?? Context.User?.Identity?.Name;
-            if (!string.IsNullOrEmpty(userId))
-            {
-                _presenceService.RemoveUser(userId);
-                    await Groups.RemoveFromGroupAsync(Context.ConnectionId, userId);
-                    await Clients.All.SendAsync("UserOffline", userId);
-            }
-            await base.OnDisconnectedAsync(exception);
-        }
+        await base.OnDisconnectedAsync(exception);
     }
 }

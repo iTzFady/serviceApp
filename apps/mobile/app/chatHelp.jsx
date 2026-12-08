@@ -1,7 +1,7 @@
 import TypingBubble from "@/components/TypingBubble";
 import { fonts } from "@/theme/fonts";
 import { shadow } from "@/theme/styles";
-import { getHelp } from "@/utility/aiHub";
+import { useApi } from "@/hooks/useApi";
 import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
@@ -27,6 +27,7 @@ export default function ChatHelp() {
   const [isStreaming, setIsStreaming] = useState(false);
   const flatListRef = useRef();
   const router = useRouter();
+  const api = useApi();
 
   const renderItems = useCallback(({ item }) => (
     <View
@@ -48,14 +49,13 @@ export default function ChatHelp() {
     setIsStreaming(true);
 
     try {
-      const response = await getHelp(input);
+      const { data } = await api.post("/api/help", { message: input.trim() }, { timeout: 25000 });
 
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: response },
+        { role: "assistant", content: data.answer },
       ]);
-    } catch (error) {
-      console.error("Error getting AI help:", error);
+    } catch {
       setMessages((prev) => [
         ...prev,
         {
@@ -73,6 +73,8 @@ export default function ChatHelp() {
       <View style={styles.topStyle}>
         <View style={styles.topElement}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="رجوع"
             style={styles.backButton}
             onPress={() => router.back()}
           >
@@ -108,6 +110,7 @@ export default function ChatHelp() {
             placeholder="اكتب رسالتك هنا..."
             style={styles.input}
             editable={!isStreaming}
+            maxLength={2000}
             onSubmitEditing={sendMessage}
           />
           <TouchableOpacity

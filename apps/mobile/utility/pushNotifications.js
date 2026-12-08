@@ -8,7 +8,7 @@ export async function registerForPushNotificationsAsync(apiUrl, token) {
     return null;
   }
   if (!Device.isDevice) {
-    console.warn("Push notifications require a physical device");
+    if (__DEV__) console.warn("Push notifications require a physical device");
     return null;
   }
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
@@ -18,7 +18,7 @@ export async function registerForPushNotificationsAsync(apiUrl, token) {
     finalStatus = status;
   }
   if (finalStatus !== "granted") {
-    console.warn("Failed to get push token for push notification!");
+    if (__DEV__) console.warn("Failed to get push token for push notification!");
     return null;
   }
 
@@ -48,7 +48,7 @@ export async function registerForPushNotificationsAsync(apiUrl, token) {
       data: { token: expoToken },
     });
   } catch (err) {
-    console.log(err);
+    if (__DEV__) console.warn("Application action failed.");
   }
   return expoToken;
 }

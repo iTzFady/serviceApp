@@ -32,7 +32,7 @@ function MiniRequest({
       if (supported) {
         Linking.openURL(`tel:${phoneNumber}`);
       } else {
-        console.log("Dialer not supported on this device");
+        if (__DEV__) console.warn("Dialer not supported on this device");
       }
     });
   };
