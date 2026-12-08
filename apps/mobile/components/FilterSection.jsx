@@ -17,6 +17,7 @@ export default function FilterSection({
   setSelectedChip,
   setCurrentRegion,
   selectedChip,
+  currentRegion,
 }) {
   return (
     <>
@@ -53,6 +54,7 @@ export default function FilterSection({
       {Platform.OS === "web" ? (
         <WebSelect
           data={Regions}
+          value={currentRegion ?? ""}
           onChange={(value) => setCurrentRegion(value)}
           placeHolder="..اختر منطقتك"
         />
@@ -62,6 +64,7 @@ export default function FilterSection({
             style={styles.dropdown}
             mode="modal"
             data={Regions}
+            value={currentRegion ?? undefined}
             placeholderStyle={styles.dropdownPlaceholder}
             selectedTextStyle={styles.dropdownSelectText}
             itemTextStyle={styles.dropdownItem}

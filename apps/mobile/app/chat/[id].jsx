@@ -1,8 +1,9 @@
+import ScreenState from "@/components/ScreenState";
+import { useWorkerProfile } from "@/hooks/useWorkerProfile";
 import Message from "@/components/Message";
 import TypingBubble from "@/components/TypingBubble";
 import { useToken } from "@/context/TokenContext";
 import { useUser } from "@/context/UserContext";
-import { useApi } from "@/hooks/useApi";
 import useChatHub from "@/hooks/useChatHub";
 import { fonts } from "@/theme/fonts";
 import { centerContainer, shadow } from "@/theme/styles";
@@ -32,9 +33,8 @@ export default function ChatScreen() {
   const { id } = useLocalSearchParams();
   const { token } = useToken();
   const { user } = useUser();
-  const api = useApi();
   const [text, setText] = useState("");
-  const [worker, setWorker] = useState(null);
+  const { worker, failure, retry } = useWorkerProfile(id);
   const [visible, setVisible] = useState(false);
   const [loading, setLoading] = useState(false);
   const [selectedImage, setSelectedImage] = useState(null);
@@ -42,12 +42,6 @@ export default function ChatScreen() {
   const router = useRouter();
   const scale = new anim.Value(1);
 
-  useEffect(() => {
-    api
-      .get(`/api/user/profile/${id}`)
-      .then((res) => setWorker(res.data))
-      .catch(() => { if (__DEV__) console.warn("Network request failed."); });
-  }, [id]);
   const open = (url) => {
     setSelectedImage({ uri: url });
     setVisible(true);
@@ -104,6 +98,16 @@ export default function ChatScreen() {
     ),
     [user]
   );
+  if (failure)
+    return (
+      <ScreenState
+        icon={failure === "missing" ? "person-outline" : "cloud-offline-outline"}
+        title={failure === "missing" ? "الملف الشخصي غير موجود" : "تعذر تحميل الملف الشخصي"}
+        action={failure === "missing"
+          ? { label: "العودة إلى الرئيسية", onPress: () => router.replace("/") }
+          : { label: "حاول مرة أخرى", onPress: retry }}
+      />
+    );
   if (!worker)
     return <ActivityIndicator size="large" style={centerContainer} />;
   return (
@@ -144,12 +148,7 @@ export default function ChatScreen() {
         {messagesLoading ? (
           <ActivityIndicator size="small" style={centerContainer} />
         ) : historyFailed && !messages.length ? (
-          <View style={centerContainer}>
-            <Text>تعذر تحميل المحادثة</Text>
-            <TouchableOpacity accessibilityRole="button" onPress={retryHistory}>
-              <Text>حاول مرة أخرى</Text>
-            </TouchableOpacity>
-          </View>
+          <ScreenState icon="cloud-offline-outline" title="تعذر تحميل المحادثة" action={{ label: "حاول مرة أخرى", onPress: retryHistory }} />
         ) : messages.length ? (
           <Animated.FlatList
             ref={messagesRef}
@@ -165,11 +164,7 @@ export default function ChatScreen() {
             contentContainerStyle={{ paddingBottom: 10 }}
           />
         ) : (
-          <View style={centerContainer}>
-            <Text style={{ fontFamily: fonts.light }}>
-              يمكنك بدء المحادثة بارسال رسالة
-            </Text>
-          </View>
+          <ScreenState icon="chatbubbles-outline" title="لا توجد رسائل بعد" description="اكتب رسالة لبدء المحادثة." />
         )}
         {isTyping && <TypingBubble />}
         <View style={styles.bottomStyle}>

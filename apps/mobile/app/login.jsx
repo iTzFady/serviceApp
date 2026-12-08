@@ -8,9 +8,9 @@ import { fonts } from "@/theme/fonts";
 import { registerForPushNotificationsAsync } from "@/utility/pushNotifications";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
-import { Link, useRouter } from "expo-router";
+import { Link, Redirect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useContext, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   Image,
@@ -24,124 +24,69 @@ import {
 } from "react-native";
 
 import { SafeAreaView } from "react-native-safe-area-context";
-import Toast from "react-native-toast-message";
 const logo = require("../assets/images/logo.png");
 const apiUrl = process.env.EXPO_PUBLIC_API_URL;
 
 export default function LoginPage() {
-  const router = useRouter();
-  const { setToken } = useToken();
+  const { token, setToken } = useToken();
   const { updateUser } = useUser();
   const api = useApi();
-  const [showPassword, setShowPassword] = useState(true);
+  const [passwordHidden, setPasswordHidden] = useState(true);
   const { colorScheme } = useContext(ThemeContext);
   const [loading, setLoading] = useState(false);
-  const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm({
-    defaultValues: {
-      Email: "",
-      Password: "",
-    },
+  const [failure, setFailure] = useState(null);
+  const submitting = useRef(false);
+  const passwordField = useRef(null);
+  const { control, handleSubmit } = useForm({
+    defaultValues: { Email: "", Password: "" },
   });
-  const onSubmit = (data) => {
+
+  const submit = handleSubmit(async ({ Email, Password }) => {
+    if (submitting.current) return;
+    submitting.current = true;
     setLoading(true);
-    api
-      .post("/api/user/login", data)
-      .then(async (res) => {
-        if (res.data.code === "LOGIN_SUCCESSFUL") {
-          await setToken(res.data.token);
-          updateUser(res.data.user);
-          Toast.show({
-            type: "success",
-            text1: "نجحت العملية",
-            text2: "تم تسجيل الدخول بنجاح",
-            text1Style: {
-              textAlign: "right",
-            },
-            text2Style: {
-              textAlign: "right",
-            },
-          });
-          await registerForPushNotificationsAsync(apiUrl, res.data.token);
-          router.replace("/");
-        }
-      })
-      .catch((err) => {
-        const code = err.response?.data.code;
-        if (code === "INVALID_CREDENTIALS") {
-          Toast.show({
-            type: "error",
-            text1: "تعذّر تسجيل الدخول",
-            text2:
-              "يرجى التأكد من إدخال البريد الإلكتروني وكلمة المرور بشكل صحيح.",
-            text1Style: {
-              textAlign: "right",
-            },
-            text2Style: {
-              textAlign: "right",
-            },
-          });
-        } else if (code === "EMAIL_NOT_CONFIRMED") {
-          Toast.show({
-            type: "error",
-            text1: "تعذّر تسجيل الدخول",
-            text2: "يرجى تأكيد بريدك الإلكتروني قبل تسجيل الدخول.",
-            text1Style: {
-              textAlign: "right",
-            },
-            text2Style: {
-              textAlign: "right",
-            },
-          });
-        } else if (code === "USER_BANNED") {
-          Toast.show({
-            type: "error",
-            text1: "تم حظر الحساب",
-            text2: "يرجى التواصل مع فريق الدعم للحصول على المساعدة.",
-            text1Style: {
-              textAlign: "right",
-            },
-            text2Style: {
-              textAlign: "right",
-            },
-          });
-        } else if (code === "EMAIL_CONFIRMATION_RESENT") {
-          Toast.show({
-            type: "info",
-            text1: "تنبيه",
-            text2:
-              "رابط تأكيد البريد الإلكتروني قد انتهت صلاحيته. تم إرسال رابط جديد إلى بريدك الإلكتروني",
-            text1Style: {
-              textAlign: "right",
-            },
-            text2Style: {
-              textAlign: "right",
-            },
-          });
-        } else {
-          Toast.show({
-            type: "error",
-            text1: "حدث خطأ غير متوقع",
-            text2: "يرجى المحاولة مرة أخرى لاحقًا.",
-            text1Style: {
-              textAlign: "right",
-            },
-            text2Style: {
-              textAlign: "right",
-            },
-          });
-        }
-      })
-      .finally(() => setLoading(false));
-  };
+    setFailure(null);
+    try {
+      const { data } = await api.post("/api/user/login", { Email: Email.trim(), Password });
+      if (data.code !== "LOGIN_SUCCESSFUL" || typeof data.token !== "string" || !data.token.trim()) {
+        setFailure("تعذر تسجيل الدخول. حاول مرة أخرى.");
+        return;
+      }
+
+      await setToken(data.token);
+      updateUser(data.user);
+      void registerForPushNotificationsAsync(apiUrl, data.token).catch(() => {
+        if (__DEV__) console.warn("Push notification registration failed.");
+      });
+    } catch (error) {
+      const code = error.response?.data?.code;
+      if (code === "INVALID_CREDENTIALS") {
+        setFailure("البريد الإلكتروني أو كلمة المرور غير صحيحة.");
+      } else if (code === "EMAIL_NOT_CONFIRMED" || Object.values(error.response?.data ?? {}).includes("EMAIL_NOT_CONFIRMED")) {
+        setFailure("أكّد بريدك الإلكتروني قبل تسجيل الدخول.");
+      } else if (code === "USER_BANNED") {
+        setFailure("الحساب موقوف. تواصل مع فريق الدعم للمساعدة.");
+      } else if (code === "EMAIL_CONFIRMATION_RESENT") {
+        setFailure("أرسلنا رابط تأكيد جديدًا إلى بريدك الإلكتروني.");
+      } else if (error.response?.status === 429) {
+        setFailure("محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى.");
+      } else if (error.request && !error.response) {
+        setFailure("تعذر الاتصال بالخدمة. تحقق من اتصالك وحاول مرة أخرى.");
+      } else {
+        setFailure("تعذر تسجيل الدخول. حاول مرة أخرى.");
+      }
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
+  });
+
+  if (token) return <Redirect href="/" />;
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <View>
-        <ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled">
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : "height"}
           >
@@ -151,21 +96,22 @@ export default function LoginPage() {
               name="Email"
               rules={{
                 required: "البريد الالكتروني مطلوب",
-                pattern: {
-                  value: /\S+@\S+\.\S+/,
-                  message: "اكتب بريد الكتروني صحيح",
-                },
+                validate: (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) || "أدخل بريدًا إلكترونيًا صحيحًا.",
               }}
-              render={({ field: { onChange, value } }) => (
+              render={({ field: { onChange, value }, fieldState }) => (
                 <InputField
                   text={"البريد الالكتروني"}
                   icon={<FontAwesome name="user-o" size={24} color="black" />}
                   autoCapitalize="none"
                   autoComplete="email"
+                  autoCorrect={false}
+                  error={fieldState.error?.message}
+                  returnKeyType="next"
+                  onSubmitEditing={() => passwordField.current?.focus()}
                   inputMode="email"
                   keyboardType="email-address"
                   placeholder="اكتب بريدك الالكتروني"
-                  onChangeText={onChange}
+                  onChangeText={(value) => { setFailure(null); onChange(value); }}
                   value={value}
                 />
               )}
@@ -174,27 +120,35 @@ export default function LoginPage() {
               control={control}
               name="Password"
               rules={{ required: "برجاء كتابة كلمة المرور", minLength: 6 }}
-              render={({ field: { onChange, value } }) => (
+              render={({ field: { onChange, value }, fieldState }) => (
                 <InputField
                   text={"كلمة السر"}
                   icon={
                     <TouchableOpacity
-                      onPress={() => setShowPassword((prevState) => !prevState)}
+                      accessibilityRole="button"
+                      accessibilityLabel={passwordHidden ? "إظهار كلمة المرور" : "إخفاء كلمة المرور"}
+                      hitSlop={12}
+                      onPress={() => setPasswordHidden((value) => !value)}
                     >
                       <MaterialCommunityIcons
-                        name={showPassword ? "eye-closed" : "eye-outline"}
+                        name={passwordHidden ? "eye-closed" : "eye-outline"}
                         size={24}
                         color="black"
                       />
                     </TouchableOpacity>
                   }
                   autoCapitalize="none"
-                  autoComplete="none"
+                  inputRef={passwordField}
+                  autoComplete="current-password"
+                  autoCorrect={false}
+                  error={fieldState.error?.message}
+                  returnKeyType="go"
+                  onSubmitEditing={submit}
                   inputMode="text"
                   keyboardType="text"
                   placeholder="اكتب كلمة السر"
-                  secureTextEntry={showPassword}
-                  onChangeText={onChange}
+                  secureTextEntry={passwordHidden}
+                  onChangeText={(value) => { setFailure(null); onChange(value); }}
                   value={value}
                 />
               )}
@@ -205,29 +159,14 @@ export default function LoginPage() {
             هل نسيت كلمة السر؟
           </Link>
 
+          {failure && <Text accessibilityLiveRegion="assertive" style={styles.failure}>{failure}</Text>}
           <View style={styles.buttonContainer}>
             <Button
               text="تسجيل الدخول"
               color="#fff"
-              backgroundColor="rgba(127,186,78,1)"
+              backgroundColor="#235833"
               fontSize={24}
-              onPressEvent={handleSubmit(onSubmit, (errors) => {
-                const firstError = Object.values(errors)[0];
-                if (firstError) {
-                  Toast.show({
-                    type: "error",
-                    text1: " حدث خطا",
-                    text2:
-                      firstError.message || "يرجى التحقق من الحقول المطلوبة",
-                    text1Style: {
-                      textAlign: "right",
-                    },
-                    text2Style: {
-                      textAlign: "right",
-                    },
-                  });
-                }
-              })}
+              onPressEvent={submit}
               loading={loading}
             />
           </View>
@@ -249,6 +188,8 @@ export default function LoginPage() {
   );
 }
 const styles = StyleSheet.create({
+  failure: { color: "#8b2020", fontFamily: fonts.medium, textAlign: "center", marginHorizontal: 20, marginTop: 10 },
+
   safeArea: {
     flex: 1,
     justifyContent: "center",

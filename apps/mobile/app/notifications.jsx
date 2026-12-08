@@ -1,3 +1,4 @@
+import ScreenState from "@/components/ScreenState";
 import NotificationCard from "@/components/NotificationCard";
 import { ThemeContext } from "@/context/ThemeContext";
 import { useToken } from "@/context/TokenContext";
@@ -27,6 +28,8 @@ export default function Notifications() {
   const router = useRouter();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
@@ -47,25 +50,24 @@ export default function Notifications() {
     if (!token || !user?.id) return;
     const fetchRequests = async () => {
       setLoading(true);
+      setLoadFailed(false);
       api
         .get("/api/notifications/")
         .then((res) => setNotifications(res.data))
-        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
+        .catch(() => setLoadFailed(true))
         .finally(() => setLoading(false));
     };
     fetchRequests();
-  }, [token, user?.id, user?.role]);
+  }, [api, token, user?.id, user?.role, attempt]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
-    setTimeout(() => {
-      api
-        .get("/api/notifications/")
-        .then((res) => setNotifications(res.data))
-        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
-        .finally(() => setRefreshing(false));
-    }, 1500);
-  }, []);
+    setLoadFailed(false);
+    api.get("/api/notifications/")
+      .then(({ data }) => setNotifications(data))
+      .catch(() => setLoadFailed(true))
+      .finally(() => setRefreshing(false));
+  }, [api]);
 
   const renderItems = useCallback(({ item }) => {
     return (
@@ -120,11 +122,11 @@ export default function Notifications() {
           }
         />
       ) : (
-        <View style={centerContainer}>
-          <Text style={{ fontFamily: fonts.light }}>
-            لا توجد اشعارات في الوقت الحالي
-          </Text>
-        </View>
+        loadFailed ? (
+          <ScreenState icon="cloud-offline-outline" title="تعذر تحميل البيانات" description="تحقق من اتصالك وحاول مرة أخرى." action={{ label: "حاول مرة أخرى", onPress: () => setAttempt((value) => value + 1) }} />
+        ) : (
+          <ScreenState icon="notifications-outline" title="لا توجد إشعارات" description="ستظهر هنا التنبيهات المتعلقة بطلباتك ورسائلك." />
+        )
       )}
       <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
     </View>

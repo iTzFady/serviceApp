@@ -4,7 +4,7 @@ Report security issues privately to the repository owner. Include affected versi
 
 ## Configuration
 
-Set a random 32-byte or longer JWT signing secret through a secret store. Use TLS at the public API, web client and PostgreSQL boundaries. If terminating TLS at a reverse proxy, trust only the configured proxy and strip untrusted forwarded headers. Apply perimeter limits in addition to the process-local account and assistant limits. Keep mobile `EXPO_PUBLIC_*` variables public by design. Use Expo SecureStore for native JWT storage. Web stores the token in memory and requires login after reload.
+Set a random 32-byte or longer JWT signing secret through a secret store. Use TLS at the public API, web client and PostgreSQL boundaries. If terminating TLS at a reverse proxy, trust only the configured proxy and strip untrusted forwarded headers. Apply perimeter limits in addition to the process-local account and assistant limits. Keep mobile `EXPO_PUBLIC_*` variables public by design. Use Expo SecureStore for native JWT storage. Web stores its bearer token in per-tab session storage, with in-memory fallback when browser storage is unavailable. Production web should move to an HttpOnly cookie session before handling real customer data.
 
 The API verifies the JWT signature, issuer, audience, lifetime and subject. Public registration permits Client and Worker roles. Service request mutations and chat enforce authenticated ownership or participation. Registration, request and chat upload paths accept JPEG, PNG and WebP signatures and server-generated filenames, with size and count limits. Review old uploads separately and keep upload storage off executable application paths.
 

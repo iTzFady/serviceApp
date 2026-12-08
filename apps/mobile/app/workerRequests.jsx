@@ -1,3 +1,4 @@
+import ScreenState from "@/components/ScreenState";
 import ConversationPopup from "@/components/ConversationPopup";
 import RequestCard from "@/components/RequestCard";
 import RequestModal from "@/components/RequestModal";
@@ -8,7 +9,6 @@ import { ThemeContext } from "@/context/ThemeContext";
 import { useToken } from "@/context/TokenContext";
 import { useUser } from "@/context/UserContext";
 import { useApi } from "@/hooks/useApi";
-import { fonts } from "@/theme/fonts";
 import { centerContainer, shadow } from "@/theme/styles";
 import { formatTime } from "@/utility/formatTime";
 import { FontAwesome, MaterialIcons } from "@expo/vector-icons";
@@ -19,7 +19,6 @@ import {
   ActivityIndicator,
   FlatList,
   StyleSheet,
-  Text,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -37,6 +36,8 @@ export default function Request() {
   const [showContactModal, setShowContactModal] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const { colorScheme } = useContext(ThemeContext);
   const [disableSwitch, setDisableSwitch] = useState(false);
   const api = useApi();
@@ -70,14 +71,15 @@ export default function Request() {
     if (!token || !user?.id || user?.role === "Client") return;
     const fetchRequests = async () => {
       setLoading(true);
+      setLoadFailed(false);
       api
         .get("/api/requests/getWorkerRequests")
         .then((res) => setRequests(res.data))
-        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
+        .catch(() => setLoadFailed(true))
         .finally(() => setLoading(false));
     };
     fetchRequests();
-  }, [token, user?.id, user?.role]);
+  }, [api, token, user?.id, user?.role, attempt]);
   useEffect(() => {
     try {
       if (!events.length) return;
@@ -105,7 +107,7 @@ export default function Request() {
           isAvailable: res.data.isAvailable,
         });
       })
-      .catch(() => { if (__DEV__) console.warn("Network request failed."); })
+      .catch(() => setLoadFailed(true))
       .finally(() => setDisableSwitch(false));
   };
 
@@ -187,11 +189,11 @@ export default function Request() {
             ListFooterComponent={<View style={{ height: 50 }} />}
           />
         ) : (
-          <View style={centerContainer}>
-            <Text style={{ fontFamily: fonts.light }}>
-              لا يوجد طلبات في الوقت الحالي
-            </Text>
-          </View>
+          loadFailed ? (
+          <ScreenState icon="cloud-offline-outline" title="تعذر تحميل البيانات" description="تحقق من اتصالك وحاول مرة أخرى." action={{ label: "حاول مرة أخرى", onPress: () => setAttempt((value) => value + 1) }} />
+        ) : (
+          <ScreenState icon="briefcase-outline" title="لا توجد طلبات عمل" description="ستظهر هنا الطلبات الجديدة عندما يرسلها العملاء." />
+        )
         )}
       </View>
       <RequestModal

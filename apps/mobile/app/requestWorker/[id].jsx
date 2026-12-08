@@ -1,21 +1,22 @@
+import ScreenState from "@/components/ScreenState";
+import { useWorkerProfile } from "@/hooks/useWorkerProfile";
 import Button from "@/components/Button";
 import DynamicIcon from "@/components/DynamicIcon";
 import InputField from "@/components/InputField";
 import Separator from "@/components/Separator";
 import UploadButton from "@/components/UploadImageButton";
 import { ThemeContext } from "@/context/ThemeContext";
-import { useToken } from "@/context/TokenContext";
 import { useUser } from "@/context/UserContext";
 import { Speciality } from "@/data/speciality";
 import { useApi } from "@/hooks/useApi";
 import { fonts } from "@/theme/fonts";
-import { toLocalTimestamp } from "@/utility/formatTime";
+import { bookingTimestamp } from "@/utility/bookingSchedule.mjs";
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   ActivityIndicator,
@@ -38,92 +39,97 @@ const apiUrl = process.env.EXPO_PUBLIC_API_URL;
 
 export default function RequestWorker() {
   const { user } = useUser();
-  const { token } = useToken();
   const { id } = useLocalSearchParams();
   const api = useApi();
-  const [worker, setWorker] = useState(null);
+  const { worker, failure, retry } = useWorkerProfile(id);
   const [loading, setLoading] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  const submitting = useRef(false);
   const [showDate, setShowDate] = useState(false);
   const [showTime, setShowTime] = useState(false);
   const { colorScheme } = useContext(ThemeContext);
   const {
     control,
     handleSubmit,
-    formState: { errors },
   } = useForm({
     mode: "onBlur",
     defaultValues: {
       type: "",
       description: "",
       address: "",
-      date: new Date(),
-      time: new Date(),
+      date: null,
+      time: null,
       image: "",
       notes: "",
     },
   });
-  const work = Speciality.find((w) => w.value === worker);
+  const work = Speciality.find((w) => w.value === worker?.specialty);
   const router = useRouter();
-  useEffect(() => {
-    api
-      .get(`/api/user/profile/${id}`)
-      .then((res) => setWorker(res.data))
-      .catch(() => { if (__DEV__) console.warn("Network request failed."); });
-  }, [id]);
-  const onSubmit = (data) => {
+  const onSubmit = async (data) => {
+    if (submitting.current) return;
+    setSubmitError(null);
+
+    if (!user?.id || typeof id !== "string") {
+      setSubmitError("تعذر تحديد حسابك. أعد فتح الصفحة وحاول مرة أخرى.");
+      return;
+    }
+    const dateTime = bookingTimestamp(data.date, data.time);
+    if (!dateTime) {
+      setSubmitError("اختر تاريخًا ووقتًا صالحين للزيارة.");
+      return;
+    }
+    if (![data.type, data.description, data.address].every((value) => value.trim())) {
+      setSubmitError("أدخل عنوان الطلب ووصف العمل والعنوان.");
+      return;
+    }
+
+    submitting.current = true;
     setLoading(true);
-    const formData = new FormData();
-    const dateTime = () => {
-      if (Platform.OS === "web") {
-        return `${data.date}T${data.time}:00`;
+    try {
+      const form = new FormData();
+      form.append("requestedByUserId", user.id);
+      form.append("RequestedForUserId", id);
+      form.append("title", data.type.trim());
+      form.append("Description", data.description.trim());
+      form.append("location", data.address.trim());
+      form.append("dateTime", dateTime);
+      if (data.notes.trim()) form.append("notes", data.notes.trim());
+      if (data.image) form.append("images", data.image);
+
+      await api.post("/api/requests", form, {
+        timeout: 30000,
+        headers: Platform.OS === "web" ? undefined : { "Content-Type": "multipart/form-data" },
+      });
+      Toast.show({
+        type: "success",
+        text1: "تم إرسال طلبك",
+        text2: "يمكنك متابعة رد الفني في الطلبات الجارية.",
+      });
+      router.replace("/clientRequests");
+    } catch (error) {
+      const status = error.response?.status;
+      if (!status) {
+        setSubmitError("تعذر تأكيد الإرسال. راجع طلباتك الجارية قبل إعادة المحاولة.");
+      } else if (status === 413 || (status === 400 && data.image)) {
+        setSubmitError("راجع بيانات الطلب واختر صورة JPEG أو PNG أو WebP بحجم لا يتجاوز ٥ ميغابايت.");
       } else {
-        return toLocalTimestamp(data.date.toISOString());
+        setSubmitError("تعذر إرسال الطلب. راجع البيانات وحاول مرة أخرى.");
       }
-    };
-    formData.append("requestedByUserId", user?.id);
-    formData.append("RequestedForUserId", id);
-    formData.append("title", data.type);
-    formData.append("Description", data.description);
-    formData.append("location", data.address);
-    formData.append("dateTime", dateTime());
-    formData.append("notes", data.notes);
-    formData.append("images", data.image);
-    api
-      .post("/api/requests", formData, {
-        timeout: 0,
-        headers: {
-          "Content-Type": "multipart/form-data",
-        },
-      })
-      .then((res) => {
-        Toast.show({
-          type: "success",
-          text1: "نجحت العملية",
-          text2: "تم تسجيل الطلب بنجاح",
-          text1Style: {
-            textAlign: "right",
-          },
-          text2Style: {
-            textAlign: "right",
-          },
-        });
-        router.replace("/");
-      })
-      .catch((err) => {
-        Toast.show({
-          type: "error",
-          text1: "فشلت العملية",
-          text2: "برجاء المحاولة في وقت لاحق",
-          text1Style: {
-            textAlign: "right",
-          },
-          text2Style: {
-            textAlign: "right",
-          },
-        });
-      })
-      .finally(() => setLoading(false));
+    } finally {
+      submitting.current = false;
+      setLoading(false);
+    }
   };
+  if (failure)
+    return (
+      <ScreenState
+        icon={failure === "missing" ? "person-outline" : "cloud-offline-outline"}
+        title={failure === "missing" ? "الملف الشخصي غير موجود" : "تعذر تحميل الملف الشخصي"}
+        action={failure === "missing"
+          ? { label: "العودة إلى الرئيسية", onPress: () => router.replace("/") }
+          : { label: "حاول مرة أخرى", onPress: retry }}
+      />
+    );
   if (!worker)
     return (
       <ActivityIndicator
@@ -268,7 +274,8 @@ export default function RequestWorker() {
                       Platform.OS === "web" ? (
                         <input
                           type="date"
-                          value={value?.toString().split("T")[0] || ""}
+                          aria-label="تاريخ الزيارة"
+                          value={value ?? ""}
                           onChange={(e) => onChange(e.target.value)}
                           style={{
                             padding: 10,
@@ -293,12 +300,12 @@ export default function RequestWorker() {
                           </Pressable>
                           {showDate && (
                             <DateTimePicker
-                              value={value}
+                              value={value ?? new Date()}
                               mode="date"
                               display="default"
                               onChange={(event, selectedDate) => {
                                 setShowDate(false);
-                                if (selectedDate) onChange(selectedDate);
+                                if (event.type === "set" && selectedDate) onChange(selectedDate);
                               }}
                             />
                           )}
@@ -316,7 +323,8 @@ export default function RequestWorker() {
                       Platform.OS === "web" ? (
                         <input
                           type="time"
-                          value={value?.toString().split("T")[0] || ""}
+                          aria-label="وقت الزيارة"
+                          value={value ?? ""}
                           onChange={(e) => onChange(e.target.value)}
                           style={{
                             padding: 10,
@@ -342,12 +350,12 @@ export default function RequestWorker() {
                           </Pressable>
                           {showTime && (
                             <DateTimePicker
-                              value={value}
+                              value={value ?? new Date()}
                               mode="time"
                               display="default"
                               onChange={(event, selectedTime) => {
                                 setShowTime(false);
-                                if (selectedTime) onChange(selectedTime);
+                                if (event.type === "set" && selectedTime) onChange(selectedTime);
                               }}
                             />
                           )}
@@ -384,11 +392,12 @@ export default function RequestWorker() {
                 )}
               />
             </ScrollView>
+            {submitError && <Text accessibilityLiveRegion="assertive" style={styles.submitError}>{submitError}</Text>}
             <View style={styles.submitButton}>
               <Button
                 width="100%"
                 height={40}
-                text="ارسال الخدمه"
+                text="إرسال طلب الخدمة"
                 backgroundColor="rgba(159, 223, 105, 1)"
                 color="#000"
                 fontSize={20}
@@ -421,6 +430,8 @@ export default function RequestWorker() {
   );
 }
 const styles = StyleSheet.create({
+  submitError: { color: "#8b2020", fontFamily: fonts.medium, textAlign: "center", marginHorizontal: 16, marginTop: 8 },
+
   safeArea: {
     flex: 1,
   },

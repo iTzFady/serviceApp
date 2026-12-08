@@ -1,3 +1,4 @@
+import ScreenState from "@/components/ScreenState";
 import ConversationPopup from "@/components/ConversationPopup";
 import RequestCard from "@/components/RequestCard";
 import RequestModal from "@/components/RequestModal";
@@ -38,6 +39,8 @@ export default function Request() {
   const [showUserModal, setShowUserModal] = useState(false);
   const [showContactModal, setShowContactModal] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [selectedRequest, setSelectedRequest] = useState(null);
   useEffect(() => {
     const checkToken = async () => {
@@ -62,14 +65,15 @@ export default function Request() {
     if (!token || !user?.id) return;
     const fetchRequests = async () => {
       setLoading(true);
+      setLoadFailed(false);
       api
         .get("/api/requests/getClientRequests")
         .then((res) => setRequests(res.data))
-        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
+        .catch(() => setLoadFailed(true))
         .finally(() => setLoading(false));
     };
     fetchRequests();
-  }, [token, user?.id, user?.role]);
+  }, [api, token, user?.id, user?.role, attempt]);
   useEffect(() => {
     if (!events.length) return;
 
@@ -153,11 +157,11 @@ export default function Request() {
           updateCellsBatchingPeriod={100}
         />
       ) : (
-        <View style={centerContainer}>
-          <Text style={{ fontFamily: fonts.light }}>
-            لا توجد طلبات في الوقت الحالي
-          </Text>
-        </View>
+        loadFailed ? (
+          <ScreenState icon="cloud-offline-outline" title="تعذر تحميل البيانات" description="تحقق من اتصالك وحاول مرة أخرى." action={{ label: "حاول مرة أخرى", onPress: () => setAttempt((value) => value + 1) }} />
+        ) : (
+          <ScreenState icon="clipboard-outline" title="لا توجد طلبات جارية" description="ستظهر هنا الطلبات التي ترسلها إلى الفنيين." />
+        )
       )}
       {showModal && (
         <RequestModal

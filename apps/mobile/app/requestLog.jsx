@@ -1,3 +1,4 @@
+import ScreenState from "@/components/ScreenState";
 import LogCard from "@/components/LogCard";
 import RequestModal from "@/components/RequestModal";
 import UserModal from "@/components/UserModal";
@@ -32,6 +33,8 @@ export default function RequestLog() {
   const { colorScheme } = useContext(ThemeContext);
   const api = useApi();
   const [loading, setLoading] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [requests, setRequests] = useState([]);
   const [showModal, setShowModal] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
@@ -79,14 +82,15 @@ export default function RequestLog() {
     if (!token || !user?.id) return;
     const fetchRequests = async () => {
       setLoading(true);
+      setLoadFailed(false);
       api
         .get("/api/requests/getClientRequests", { headers: { isLog: true } })
         .then((res) => setRequests(res.data))
-        .catch(() => { if (__DEV__) console.warn("Network request failed."); })
+        .catch(() => setLoadFailed(true))
         .finally(() => setLoading(false));
     };
     fetchRequests();
-  }, [token, user?.id, user?.role]);
+  }, [api, token, user?.id, user?.role, attempt]);
   useEffect(() => {
     if (!events.length) return;
 
@@ -203,11 +207,11 @@ export default function RequestLog() {
           updateCellsBatchingPeriod={100}
         />
       ) : (
-        <View style={centerContainer}>
-          <Text style={{ fontFamily: fonts.light }}>
-            لا توجد طلبات في الوقت الحالي
-          </Text>
-        </View>
+        loadFailed ? (
+          <ScreenState icon="cloud-offline-outline" title="تعذر تحميل البيانات" description="تحقق من اتصالك وحاول مرة أخرى." action={{ label: "حاول مرة أخرى", onPress: () => setAttempt((value) => value + 1) }} />
+        ) : (
+          <ScreenState icon="time-outline" title="سجل الطلبات فارغ" description="ستظهر هنا الطلبات السابقة بعد انتهائها." />
+        )
       )}
       <RequestModal
         request={selectedRequest}

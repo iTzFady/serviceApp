@@ -7,7 +7,7 @@
 | Repository | New Git monorepo with independent builds under `apps/api` and `apps/mobile`. Original repositories remain untouched. Snapshot provenance and evidence are in [AUDIT.md](AUDIT.md). Credential-bearing legacy history stays outside the monorepo. |
 | API | .NET 10, EF Core 10 and Npgsql 10. Removed unused direct packages and replaced the legacy email registration with a typed HTTP client. Added exception Problem Details, throttling, development OpenAPI, TLS/proxy settings and process and database probes. Retained the initial PostgreSQL migration and checked model drift. |
 | Security | Restricted privileged registration and user list fields. Enforced caller and ownership checks for chat, booking, ratings and reports. Bounded image uploads, restricted static media types, protected the server-side help key and made password reset redemption atomic. Added a request-status concurrency check and safe push failure logging. |
-| Mobile | Kept Expo Router and existing business flows. Typed the API hook, session context and storage. Native uses SecureStore and browser uses memory. Fixed chat merge and retry behavior, canceled stale data loads and improved accessibility and network failure states. |
+| Mobile | Kept Expo Router and existing business flows. Typed the API hook, session context and storage. Native uses SecureStore and browser uses per-tab session storage. Fixed chat merge and retry behavior, canceled stale data loads and improved accessibility and network failure states. |
 | Landing and release | Added a responsive Razor homepage with release metadata caching and Android download fallback. Added CI, a tag-triggered signed APK and AAB build, backend packaging and checksums. |
 | Documentation | Added setup, architecture, deployment, security, screen-level UI/UX, performance and screenshot capture information. |
 
@@ -22,7 +22,7 @@
 
 ## Compatibility and rollout
 
-Chat REST callers must authenticate and use their own ID. Spoofed chat and request mutations are rejected. Image uploads now accept bounded JPEG, PNG and WebP files. The admin list returns selected fields. Browser authentication requires login after reload. Old password-reset links must be reissued. The PostgreSQL schema remains compatible. Coordinate API and mobile rollout and review cached legacy photos.
+Chat REST callers must authenticate and use their own ID. Spoofed chat and request mutations are rejected. Image uploads now accept bounded JPEG, PNG and WebP files. The admin list returns selected fields. Browser authentication survives tab reloads and still expires with the API token. Old password-reset links must be reissued. The PostgreSQL schema remains compatible. Coordinate API and mobile rollout and review cached legacy photos.
 
 ## Pending production gates
 

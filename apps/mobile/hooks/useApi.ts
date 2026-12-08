@@ -1,5 +1,5 @@
 import { useToken } from "@/context/TokenContext";
-import axios from "axios";
+import axios, { AxiosHeaders } from "axios";
 import { useMemo } from "react";
 
 export const useApi = () => {
@@ -15,7 +15,10 @@ export const useApi = () => {
     api.interceptors.response.use(
       (response) => response,
       (error) => {
-        if (token && error.response?.status === 401) {
+        const path = error.config?.url?.split("?")[0];
+        const publicAccountAction = /^\/api\/user\/(login|register|forgot-password|reset-password|confirm-email)$/i.test(path ?? "");
+        if (token && !publicAccountAction && error.response?.status === 401 &&
+            AxiosHeaders.from(error.config?.headers).get("Authorization") === `Bearer ${token}`) {
           void removeToken(token).catch(() => {});
         }
         return Promise.reject(error);

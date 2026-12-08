@@ -12,6 +12,11 @@ export default function InputField({
   icon,
   secureTextEntry,
   value,
+  error,
+  inputRef,
+  returnKeyType,
+  onSubmitEditing,
+  autoCorrect,
   textStyle = { fontFamily: fonts.medium, fontSize: 20 },
   labelStyle = { fontSize: 20 },
 }) {
@@ -26,7 +31,12 @@ export default function InputField({
       >
         <View style={styles.TextFieldContainer}>
           <TextInput
+            ref={inputRef}
             accessibilityLabel={text || placeholder}
+            aria-invalid={Boolean(error)}
+            autoCorrect={autoCorrect}
+            returnKeyType={returnKeyType}
+            onSubmitEditing={onSubmitEditing}
             style={[styles.TextField, textStyle]}
             autoCapitalize={autoCapitalize}
             autoComplete={autoComplete}
@@ -42,11 +52,14 @@ export default function InputField({
           {icon}
         </View>
       </Shadow>
+      {error && <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text>}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  error: { color: "#8b2020", fontFamily: fonts.medium, fontSize: 13, textAlign: "right", marginTop: 5 },
+
   container: {
     width: "100%",
     paddingLeft: 20,

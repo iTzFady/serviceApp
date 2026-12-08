@@ -1,3 +1,4 @@
+import ScreenState from "@/components/ScreenState";
 import FilterSection from "@/components/FilterSection";
 import MiniRequest from "@/components/MiniRequest";
 import SearchBar from "@/components/SearchBar";
@@ -178,6 +179,7 @@ export default function Index() {
         setSelectedChip={setSelectedChip}
         setCurrentRegion={setCurrentRegion}
         selectedChip={selectedChip}
+          currentRegion={currentRegion}
       />
       {requests.length > 0 ? (
         <View style={styles.workerCategory}>
@@ -219,11 +221,14 @@ export default function Index() {
           <ActivityIndicator size="large" color="green" />
         </View>
       ) : !filteredWorkers.length && !failed ? (
-        <View style={centerContainer}>
-          <Text style={{ fontFamily: fonts.light }}>
-            لا يوجد صنايعية في الوقت الحالي
-          </Text>
-        </View>
+        <ScreenState
+          icon={selectedChip || currentRegion ? "search-outline" : "people-outline"}
+          title={selectedChip || currentRegion ? "لا توجد نتائج مطابقة" : "لا يوجد فنيون متاحون الآن"}
+          action={selectedChip || currentRegion ? {
+            label: "إزالة عوامل التصفية",
+            onPress: () => { setSelectedChip(null); setCurrentRegion(null); },
+          } : { label: "تحديث القائمة", onPress: refresh }}
+        />
       ) : (
         <Animated.FlatList
           style={{ paddingHorizontal: 10 }}

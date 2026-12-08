@@ -1,3 +1,6 @@
+import { Regions } from "@/data/regions";
+import { Speciality } from "@/data/speciality";
+import ScreenState from "@/components/ScreenState";
 import FilterSection from "@/components/FilterSection";
 import WorkerCard from "@/components/WorkerCard";
 import { useApi } from "@/hooks/useApi";
@@ -15,7 +18,6 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import Toast from "react-native-toast-message";
 
 export default function SearchResultsScreen() {
   const api = useApi();
@@ -24,28 +26,20 @@ export default function SearchResultsScreen() {
   const [workers, setWorkers] = useState([]);
   const [selectedChip, setSelectedChip] = useState(null);
   const [currentRegion, setCurrentRegion] = useState(null);
-  const [currentQuery, setCurrentQuery] = useState(query);
-  const [loading, setLoading] = useState(false);
+  const [currentQuery, setCurrentQuery] = useState(typeof query === "string" ? query : query?.[0] ?? "");
+  const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
-    api
-      .get("/api/user/workers?allWorkers=true")
-      .then((res) => setWorkers(res.data))
-      .catch((err) => {
-        Toast.show({
-          type: "error",
-          text1: "حدث خطا ما",
-          text2: "يرجى المحاولة مرة أخرى لاحقًا",
-          text1Style: {
-            textAlign: "right",
-          },
-          text2Style: {
-            textAlign: "right",
-          },
-        });
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    setFailed(false);
+    api.get("/api/user/workers?allWorkers=true", { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setWorkers(data); })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [api, attempt]);
   const handlePress = useCallback(
     (id, name, job, rating, profilePicture) => {
       router.push({
@@ -84,14 +78,14 @@ export default function SearchResultsScreen() {
       result = result.filter((w) => w.workerSpecialty === selectedChip);
     if (currentRegion)
       result = result.filter((w) => w.region === currentRegion);
-    if (currentQuery?.trim() !== "") {
-      const q = currentQuery?.toLowerCase();
-      result = result.filter(
-        (w) =>
-          w.name.toLowerCase().includes(q) ||
-          w.workerSpecialty?.toLowerCase().includes(q) ||
-          (w.region && w.region.toLowerCase().includes(q))
-      );
+    const queryText = currentQuery.trim().toLowerCase();
+    if (queryText) {
+      result = result.filter((worker) => {
+        const trade = Speciality.find((item) => item.value === worker.workerSpecialty);
+        const district = Regions.find((item) => item.value === worker.region);
+        return [worker.name, worker.workerSpecialty, worker.region, trade?.label, district?.label]
+          .some((field) => field?.toLowerCase().includes(queryText));
+      });
     }
     return result;
   }, [workers, currentQuery, selectedChip, currentRegion]);
@@ -114,12 +108,15 @@ export default function SearchResultsScreen() {
       </View>
       <View style={styles.searchContainer}>
         <TextInput
+          accessibilityLabel="البحث عن فني"
           value={currentQuery}
           onChangeText={setCurrentQuery}
           placeholder="ابحث هنا..."
           style={styles.input}
         />
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel="مسح البحث"
           style={styles.clearButton}
           onPress={() => setCurrentQuery("")}
         >
@@ -131,6 +128,7 @@ export default function SearchResultsScreen() {
           setSelectedChip={setSelectedChip}
           setCurrentRegion={setCurrentRegion}
           selectedChip={selectedChip}
+          currentRegion={currentRegion}
         />
         <Text style={styles.text}>نتائج البحث</Text>
       </View>
@@ -138,6 +136,9 @@ export default function SearchResultsScreen() {
         <View style={centerContainer}>
           <ActivityIndicator />
         </View>
+      ) : failed ? (
+        <ScreenState icon="cloud-offline-outline" title="تعذر تحميل نتائج البحث"
+          action={{ label: "حاول مرة أخرى", onPress: () => setAttempt((value) => value + 1) }} />
       ) : filteredWorkers.length ? (
         <FlatList
           data={filteredWorkers}
@@ -146,9 +147,7 @@ export default function SearchResultsScreen() {
           contentContainerStyle={{ paddingHorizontal: 10 }}
         />
       ) : (
-        <View style={centerContainer}>
-          <Text style={{ fontFamily: fonts.light }}>لا توجد نتائج</Text>
-        </View>
+        <ScreenState icon="search-outline" title="لا توجد نتائج مطابقة" description="جرّب كلمة بحث أخرى أو غيّر المنطقة أو التخصص." />
       )}
     </View>
   );

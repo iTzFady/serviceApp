@@ -48,6 +48,8 @@ export default function RequestModal({
   const { user } = useUser();
   const slideAnim = useRef(new Animated.Value(screenHeight)).current;
   const [visible, setVisible] = useState(show);
+  const pendingDecision = useRef(false);
+  const [decisionError, setDecisionError] = useState(null);
   const [acceptLoading, setAcceptLoading] = useState(false);
   const [rejectLoading, setRejectLoading] = useState(false);
   const [rating, setRating] = useState(0);
@@ -55,6 +57,7 @@ export default function RequestModal({
   const api = useApi();
   useEffect(() => {
     if (show) {
+      setDecisionError(null);
       setVisible(true);
       Animated.timing(slideAnim, {
         toValue: 0,
@@ -70,42 +73,35 @@ export default function RequestModal({
     }
   }, [show, slideAnim]);
   if (!visible || !request) return null;
-  const handleRequest = (decision) => {
-    if (decision === "accept" || decision === "complete")
-      setAcceptLoading(true);
-    if (decision === "reject" || decision === "cancel") setRejectLoading(true);
-    axios({
-      method: decision === "reject" ? "delete" : "put",
-      url: `${apiUrl}/api/requests/${request.id}/${decision}`,
-      timeout: 0,
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    })
-      .then((res) => {
-        if (res.data.code === "REQUEST_REJECTED") removeRequest(request.id);
-        else if (res.data.code === "REQUEST_ACCEPTED")
-          acceptRequest(request.id);
-        else if (
-          res.data.code === "REQUEST_COMPLETED" ||
-          res.data.code === "REQUEST_CANCELLED"
-        )
-          removeRequest(request.id);
-      })
-      .catch((err) => {
-        Toast.show({
-          type: "error",
-          text1: "حدث خطأ ما",
-          text2: "حدث خطأ أثناء معالجة الطلب، يرجى المحاولة مرة أخرى لاحقًا.",
-          text1Style: { textAlign: "right" },
-          text2Style: { textAlign: "right" },
-        });
-      })
-      .finally(() => {
-        setAcceptLoading(false);
-        setRejectLoading(false);
-        setShow(false);
+  const handleRequest = async (decision) => {
+    if (pendingDecision.current) return;
+    pendingDecision.current = true;
+    const setPending = decision === "accept" || decision === "complete" ? setAcceptLoading : setRejectLoading;
+    setPending(true);
+    setDecisionError(null);
+    try {
+      const { data } = await api.request({
+        method: decision === "reject" ? "delete" : "put",
+        url: `/api/requests/${request.id}/${decision}`,
       });
+      if (data.code === "REQUEST_ACCEPTED") {
+        acceptRequest(request.id);
+      } else if (["REQUEST_REJECTED", "REQUEST_COMPLETED", "REQUEST_CANCELLED"].includes(data.code)) {
+        removeRequest(request.id);
+      } else {
+        setDecisionError("تعذر تأكيد تحديث الطلب.");
+        return;
+      }
+      Toast.show({ type: "success", text1: "تم تحديث حالة الطلب" });
+      setShow(false);
+    } catch (error) {
+      setDecisionError(error.response?.status === 409 || error.response?.status === 404
+        ? "تغيّرت حالة الطلب. أغلق التفاصيل وحدّث القائمة."
+        : "تعذر تأكيد التحديث. تحقق من حالة الطلب قبل إعادة المحاولة.");
+    } finally {
+      pendingDecision.current = false;
+      setPending(false);
+    }
   };
 
   const handleSubmitRating = async () => {
@@ -451,11 +447,16 @@ export default function RequestModal({
           : type === "report"
           ? renderReportContent()
           : renderRequestContent()}
+        {decisionError && (
+          <Text accessibilityLiveRegion="assertive" style={styles.decisionError}>{decisionError}</Text>
+        )}
       </Animated.View>
     </Modal>
   );
 }
 const styles = StyleSheet.create({
+  decisionError: { color: "#fff", backgroundColor: "#8b2020", padding: 10, margin: 12, borderRadius: 6, fontFamily: fonts.medium, textAlign: "right" },
+
   backdrop: {
     ...StyleSheet.absoluteFillObject,
     backgroundColor: "rgba(0,0,0,0.5)",

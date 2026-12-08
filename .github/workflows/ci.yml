@@ -9,7 +9,7 @@ on:
       - 'scripts/**'
       - '.github/workflows/**'
   push:
-    branches: [main]
+    branches: [main, master]
     paths:
       - 'apps/**'
       - 'tests/**'

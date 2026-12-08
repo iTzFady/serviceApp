@@ -43,7 +43,7 @@ function Button({
           <ActivityIndicator
             style={{ marginVertical: "auto", paddingVertical: "auto" }}
             size="small"
-            color="#000"
+            color={color ?? "#000"}
           />
         ) : (
           <Text

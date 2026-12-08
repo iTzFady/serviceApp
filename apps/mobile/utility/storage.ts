@@ -8,6 +8,11 @@ let webToken: string | null = null;
 export async function setToken(token: string) {
   if (Platform.OS === "web") {
     webToken = token;
+    try {
+      globalThis.sessionStorage?.setItem(key, token);
+    } catch {
+      // Browsers can disable tab storage. Keep the current page signed in.
+    }
     return;
   }
   await SecureStore.setItemAsync(key, token);
@@ -15,8 +20,12 @@ export async function setToken(token: string) {
 
 export async function getToken() {
   if (Platform.OS === "web") {
-    await AsyncStorage.removeItem(key);
-    return webToken;
+    void AsyncStorage.removeItem(key).catch(() => {});
+    try {
+      return globalThis.sessionStorage?.getItem(key) ?? webToken;
+    } catch {
+      return webToken;
+    }
   }
   return SecureStore.getItemAsync(key);
 }
@@ -24,7 +33,11 @@ export async function getToken() {
 export async function removeToken() {
   if (Platform.OS === "web") {
     webToken = null;
-    await AsyncStorage.removeItem(key);
+    try {
+      globalThis.sessionStorage?.removeItem(key);
+    } finally {
+      await AsyncStorage.removeItem(key);
+    }
     return;
   }
   await SecureStore.deleteItemAsync(key);
