@@ -33,6 +33,25 @@ Apply database changes separately before deployments that need them. The generat
 
 If a transfer is interrupted, the site's maintenance page can remain active. Rerun the workflow to complete the upload, or restore the previous published files before removing `app_offline.htm`. If the transfer succeeds and the HTTPS checks fail, inspect the website's IIS logs and restore the previous package if required. An unrelated maintenance page is left in place.
 
+## Diagnose a failed verification
+
+When the workflow reports that it uploaded the files but could not verify the revision, run the same checks without uploading:
+
+```sh
+MONSTERASP_SITE_URL=https://your-site.example ./scripts/deploy-monsterasp.sh --verify
+```
+
+It prints the status and a body excerpt for `/health/live`, `/health/ready` and `/`, plus `deployed-revision.txt` during a deployment, then names the likely cause:
+
+| Evidence | Cause |
+| --- | --- |
+| `/` returns the MonsterASP placeholder page | IIS is not running the application. Set **Scripting** to **.NET 10** with the **InProcess** hosting model and start the site. A hostname that still reaches the placeholder after that is not the domain of the website receiving the upload. |
+| `/` returns a page but `/health/live` returns 404 | The upload reached a different directory than the served document root. Confirm that the SFTP account on the **Deploy** page belongs to the same website as the domain. |
+| Every request returns `000` | The site is stopped, or its certificate or HTTPS redirect setting is wrong. |
+| Only `/health/ready` fails | The application runs but cannot reach PostgreSQL. Check `ConnectionStrings__DefaultConnection`. |
+
+`site<number>.siteasp.net` is the SFTP server name from the access card. Use the site's own domain from **Websites** as `MONSTERASP_SITE_URL`; the two are not always the same.
+
 ## Build and verify the upload
 
 From the repository root, run:
