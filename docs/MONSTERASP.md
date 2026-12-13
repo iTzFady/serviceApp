@@ -16,7 +16,14 @@ After the monorepo is merged into the default branch, create a GitHub environmen
 | Environment secret | `MONSTERASP_SFTP_KNOWN_HOSTS` | Verified OpenSSH known-hosts entry for the SFTP server |
 | Repository variable | `MONSTERASP_AUTO_DEPLOY` | Optional `true` to deploy API changes on the default branch |
 
-Use the host key verified through MonsterASP support or an existing SFTP client whose fingerprint you already verified. Use `[hostname]:port` in the known-hosts entry when the SFTP port differs from 22. [MonsterASP SFTP access](https://help.monsterasp.net/websites/deploy/ftp-sftp)
+`MONSTERASP_SFTP_KNOWN_HOSTS` is the SSH host key of the SFTP server in OpenSSH known-hosts format. The deploy script pins it, so the upload fails instead of connecting if the server presents any other key. Take the **Server** name and **SFTP** port from the **FTP / SFTP access** card on the website's **Deploy** page, then build and store the entry from the repository root:
+
+```sh
+./scripts/known-hosts-entry.sh sftp.example.monsterasp.net 22 > known_hosts
+gh secret set MONSTERASP_SFTP_KNOWN_HOSTS --env monsterasp-production --body-file known_hosts
+```
+
+The script scans the server, prints the `SHA256:` fingerprints on stderr, and writes only the key entries to stdout. Scanning is trust-on-first-use, so compare those fingerprints with the host key that MonsterASP support confirms or that an SFTP client showed on a connection you already trust before storing the secret. The entry must name the host as `hostname`, or as `[hostname]:port` when the SFTP port is not 22; `scripts/deploy-monsterasp.sh` rejects the secret when `ssh-keygen -F` does not find that entry. [MonsterASP SFTP access](https://help.monsterasp.net/websites/deploy/ftp-sftp)
 
 Choose **Actions → Deploy API to MonsterASP → Run workflow** on the default branch. The workflow is defined in [.github/workflows/deploy-monsterasp.yml](../.github/workflows/deploy-monsterasp.yml); it runs API CI with disposable PostgreSQL, builds and verifies the upload package, waits for any environment approval, and uploads it to the site's outer `wwwroot`. It uses a temporary IIS maintenance page and preserves existing uploads and other files. It verifies the exact revision, the HTTPS landing page, liveness, and database readiness before reporting success. Optional auto-deploy uses the same gates. [IIS maintenance page behavior](https://help.monsterasp.net/websites/deploy/app-offline)
 
