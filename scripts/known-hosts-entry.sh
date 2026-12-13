@@ -23,7 +23,7 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/known-hosts.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 
 if ! ssh-keyscan -T 10 -p "$port" -t rsa,ecdsa,ed25519 "$host" >"$dir/raw" 2>/dev/null; then
-  echo "Could not scan $host:$port. Check the server name and SFTP port." >&2
+  echo "Could not scan $host:$port. Check the SFTP port on the Deploy page; SSH answers on 22 when the page lists no separate port." >&2
   exit 1
 fi
 grep -v '^#' "$dir/raw" | sort -u >"$dir/known_hosts" || true

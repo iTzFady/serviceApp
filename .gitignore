@@ -14,6 +14,7 @@
 *.apk
 *.aab
 artifacts/
+known_hosts
 apps/api/wwwroot/chat/
 apps/api/wwwroot/uploads/
 apps/api/wwwroot/profilePictures/

@@ -20,8 +20,10 @@ After the monorepo is merged into the default branch, create a GitHub environmen
 
 ```sh
 ./scripts/known-hosts-entry.sh sftp.example.monsterasp.net 22 > known_hosts
-gh secret set MONSTERASP_SFTP_KNOWN_HOSTS --env monsterasp-production --body-file known_hosts
+gh secret set MONSTERASP_SFTP_KNOWN_HOSTS --env monsterasp-production < known_hosts
 ```
+
+The redirect truncates `known_hosts` before the scan runs, so confirm the file holds the three key lines after a failed attempt. If a scan fails, check the port first: the site hostname answers SSH on 22 and filters 2222, so use the port printed on the Deploy page and fall back to 22 when it is unlisted.
 
 The script scans the server, prints the `SHA256:` fingerprints on stderr, and writes only the key entries to stdout. Scanning is trust-on-first-use, so compare those fingerprints with the host key that MonsterASP support confirms or that an SFTP client showed on a connection you already trust before storing the secret. The entry must name the host as `hostname`, or as `[hostname]:port` when the SFTP port is not 22; `scripts/deploy-monsterasp.sh` rejects the secret when `ssh-keygen -F` does not find that entry. [MonsterASP SFTP access](https://help.monsterasp.net/websites/deploy/ftp-sftp)
 
