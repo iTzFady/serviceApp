@@ -1,7 +1,7 @@
 @page
 @model ServiceApp.Pages.IndexModel
 @{
-    const string description = "Service connects clients with local tradespeople in Egypt. Browse by district and specialty, send a service request, and coordinate directly in Arabic.";
+    const string description = "Service connects clients with local tradespeople in Egypt. Browse by district and specialty, send a service request with photos, and coordinate directly in Arabic on Android.";
 }
 <!doctype html>
 <html lang="en">
@@ -10,6 +10,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Service | Find skilled tradespeople nearby</title>
     <meta name="description" content="@description">
+    <meta name="theme-color" content="#063e3b">
     <meta property="og:title" content="Service | Find skilled tradespeople nearby">
     <meta property="og:description" content="@description">
     <meta property="og:type" content="website">
@@ -30,6 +31,7 @@
             <img src="/landing/service.png" alt="Service" width="108" height="53">
         </a>
         <nav aria-label="Main">
+            <a href="#features">Features</a>
             <a href="#how">How it works</a>
             <a href="#download">Get the app</a>
         </nav>
@@ -40,49 +42,147 @@
                 <div class="hero-copy">
                     <p class="context" lang="ar" dir="rtl">خدمات منزلية</p>
                     <h1>Find the right person for the job.</h1>
-                    <p>Browse local tradespeople in Egypt, send a request, and coordinate the details in Arabic.</p>
-                    <a class="button" href="#download">Get Service for Android</a>
+                    <p>Browse local tradespeople in Egypt, send a request with photos, and coordinate the details in Arabic.</p>
+                    <div class="actions">
+                        <a class="button" href="#download">Get Service for Android</a>
+                        <a class="link" href="#how">See how it works</a>
+                    </div>
+                    <p class="hero-meta">Arabic interface · Android release · Local tradespeople</p>
                 </div>
                 <img class="workers" src="/landing/workers.png" alt="Illustration of tradespeople from the Service app" width="592" height="720" fetchpriority="high">
             </div>
         </section>
+
+        <section class="frame section" id="features">
+            <p class="eyebrow">What you can do</p>
+            <h2>The whole job, in one app</h2>
+            <p class="lede">Search, request, chat, track and review without leaving the app or switching to another platform.</p>
+            <ul class="cards">
+                <li>
+                    <h3>Browse by district and trade</h3>
+                    <p>Filter local tradespeople by district and specialty, then open a profile to see photos, ratings and completed work.</p>
+                </li>
+                <li>
+                    <h3>Send a request with photos</h3>
+                    <p>Describe the job, attach photos of the problem, and set the details the worker needs before accepting.</p>
+                </li>
+                <li>
+                    <h3>Chat in Arabic</h3>
+                    <p>Message the other side in real time, share photos and keep the conversation attached to the request.</p>
+                </li>
+                <li>
+                    <h3>Set availability</h3>
+                    <p>Workers mark when they are available and accept or decline incoming requests instead of being booked blind.</p>
+                </li>
+                <li>
+                    <h3>Track every job</h3>
+                    <p>Active requests, completed work and past conversations stay in one place for both sides.</p>
+                </li>
+                <li>
+                    <h3>Rate and report</h3>
+                    <p>Rate the other participant after the job and report problems so the record stays accurate.</p>
+                </li>
+            </ul>
+        </section>
+
+        <section class="band">
+            <div class="frame section split">
+                <div>
+                    <h2>For customers</h2>
+                    <ul class="checklist">
+                        <li>Find a nearby specialist by district and trade.</li>
+                        <li>Compare profiles, ratings and past work.</li>
+                        <li>Send a request with photos and the details that matter.</li>
+                        <li>Talk it through in chat, then rate the result.</li>
+                    </ul>
+                </div>
+                <div>
+                    <h2>For workers</h2>
+                    <ul class="checklist">
+                        <li>Publish the trades you cover and the areas you serve.</li>
+                        <li>Set your availability and control what you accept.</li>
+                        <li>Answer requests with the job details in front of you.</li>
+                        <li>Build a record of completed work and ratings.</li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
         <section class="frame section" id="how">
+            <p class="eyebrow">How it works</p>
             <h2>From search to a finished job</h2>
-            <ol class="features">
+            <ol class="steps">
                 <li><h3>Find a specialist</h3><p>Filter by district and trade, then review worker profiles and ratings.</p></li>
                 <li><h3>Arrange the work</h3><p>Send a request with details and photos. Coordinate by message or phone.</p></li>
                 <li><h3>Follow up</h3><p>Track the request, review past work, and rate the other participant.</p></li>
             </ol>
-            <p>Workers can set their availability and respond to incoming requests.</p>
         </section>
+
         <section class="download" id="download">
             <div class="frame section download-grid">
                 <div>
-                    <h2>Get Service</h2>
+                    <p class="eyebrow">Get the app</p>
+                    <h2>Install Service on Android</h2>
                     @if (Model.Release is { } release)
                     {
-                        <p><a href="@release.ReleasePage">Release notes for @release.Version</a></p>
+                        <p class="release">Latest release <strong>@release.Version</strong></p>
                         @if (release.ApkUrl is { } apk)
                         {
-                            <a class="button" href="@apk">Download Android APK</a>
+                            <div class="actions">
+                                <a class="button" href="@apk">Download Android APK</a>
+                                <a class="link" href="@release.ReleasePage">Release notes and checksums</a>
+                            </div>
                         }
                         else
                         {
-                            <p>This release has no Android APK attached.</p>
+                            <p>An Android download is currently unavailable.</p>
+                            <p>This release has no Android APK attached. Open the <a href="@release.ReleasePage">release notes for @release.Version</a> to check again.</p>
                         }
                     }
                     else
                     {
                         <p>An Android download is currently unavailable.</p>
+                        <p>Signed releases are published in the <a href="@Model.RepositoryUrl">GitHub repository</a>. Check there for the newest Android package.</p>
                     }
                     <p class="version">Website version @Model.AppVersion</p>
                 </div>
-                <div>
-                    <h3>Android installation</h3>
-                    <p>When a release is available, download the APK, verify its SHA-256 checksum against the release, and open it on your Android device. Android may prompt you to allow installation from your browser.</p>
+                <div class="install">
+                    <h3>Before you install</h3>
+                    <ol class="steps compact">
+                        <li>Download the APK from this page or from the release notes.</li>
+                        <li>Compare its SHA-256 checksum with the one listed on the release.</li>
+                        <li>Open the file on the phone and allow installation from your browser.</li>
+                    </ol>
+                    <p class="note" lang="ar" dir="rtl">التطبيق باللغة العربية ومتاح لأجهزة أندرويد.</p>
                 </div>
             </div>
         </section>
+
+        <section class="frame section" id="faq">
+            <p class="eyebrow">Questions</p>
+            <h2>Good to know</h2>
+            <details>
+                <summary>Is Service on Google Play?</summary>
+                <p>No. Each version is published as a signed APK in the release notes, so you install it directly.</p>
+            </details>
+            <details>
+                <summary>Does it work on iPhone?</summary>
+                <p>The app is built with React Native, but only Android packages are published today.</p>
+            </details>
+            <details>
+                <summary>Is the app in Arabic?</summary>
+                <p>Yes. The mobile interface is in Arabic, including requests, chat and notifications.</p>
+            </details>
+            <details>
+                <summary>How do I know the download is genuine?</summary>
+                <p>Every release lists SHA-256 checksums for its artifacts. Compare the checksum of the file you downloaded with the published value before installing.</p>
+            </details>
+            <details>
+                <summary>Do I need an account?</summary>
+                <p>Yes. Customers and workers sign in to send and answer requests, so each job stays attached to the right person.</p>
+            </details>
+        </section>
+
         <section class="frame section privacy" id="privacy">
             <h2>Privacy</h2>
             <p>Service processes account information, requests, photos and messages to connect customers and workers. Share contact details and photos only as needed for the job. When the help assistant is enabled, its provider processes submitted prompts.</p>
