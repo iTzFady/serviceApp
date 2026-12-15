@@ -98,11 +98,16 @@ jobs:
           apk=app/build/outputs/apk/release/app-release.apk
           aab=app/build/outputs/bundle/release/app-release.aab
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          expected=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
-          actual=$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { gsub(":", "", $2); print tolower($2) }')
+          expected=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | openssl dgst -sha256 -binary | xxd -p -c 256)
+          "$apksigner" verify --print-certs "$apk"
+          actual=$("$apksigner" verify --print-certs "$apk" | grep -m1 -E 'SHA-?256 digest:' | sed -E 's/.*SHA-?256 digest: //' | tr -cd '0-9A-Fa-f' | tr '[:upper:]' '[:lower:]')
+          echo "signer-sha256-expected=$expected"
+          echo "signer-sha256-actual=$actual"
+          test -n "$expected"
           test "$expected" = "$actual"
           jarsigner -verify "$aab"
           bundle=$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')
+          echo "signer-sha256-bundle=$bundle"
           test "$expected" = "$bundle"
           cp "$apk" "$GITHUB_WORKSPACE/service-${GITHUB_REF_NAME}-android.apk"
           cp "$aab" "$GITHUB_WORKSPACE/service-${GITHUB_REF_NAME}-android.aab"
