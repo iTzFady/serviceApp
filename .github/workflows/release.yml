@@ -99,7 +99,7 @@ jobs:
           aab=app/build/outputs/bundle/release/app-release.aab
           apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
           expected=$(keytool -exportcert -keystore "$ANDROID_KEYSTORE_PATH" -storepass:env ANDROID_KEYSTORE_PASSWORD -alias "$ANDROID_KEY_ALIAS" | sha256sum | cut -d' ' -f1)
-          actual=$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { print tolower($2) }')
+          actual=$("$apksigner" verify --print-certs "$apk" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ { gsub(":", "", $2); print tolower($2) }')
           test "$expected" = "$actual"
           jarsigner -verify "$aab"
           bundle=$(keytool -printcert -jarfile "$aab" | awk '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')
