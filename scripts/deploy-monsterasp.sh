@@ -37,7 +37,7 @@ describe() {
 }
 
 explain() {
-  local root_code=$1 root_body=$2 live_code=$3 rev_code=$4 rev_body=$5
+  local root_code=$1 root_body=$2 live_code=$3 ready_code=$4 rev_code=$5 expected=$6
   if [[ $root_code == 000 ]]; then
     printf '  %s\n' "The site did not answer over HTTPS. Check that it is started and that its certificate is valid."
   elif grep -qi 'monsterasp' <<<"$root_body"; then
@@ -47,11 +47,13 @@ explain() {
   elif [[ $live_code == 404 ]]; then
     printf '  %s\n' "The document root answered but has no /health/live, so the upload did not reach the served root."
     printf '  %s\n' "Confirm that the SFTP account on the Deploy page belongs to the same website as this domain."
-  elif [[ $rev_code != 200 ]]; then
+  elif [[ $live_code == 200 && $ready_code != 200 ]]; then
+    printf '  %s\n' "The app is running but readiness failed. Check ConnectionStrings__DefaultConnection and the database."
+  elif [[ -n $expected && $rev_code != 200 ]]; then
     printf '  %s\n' "The revision file is missing, so the served root does not contain the uploaded package."
   fi
   if [[ -n $expected ]]; then
-    printf '  %s\n' "Uploaded the files; inspect IIS logs and the site's environment variables before retrying."
+    printf '  %s\n' "Uploaded files; inspect IIS logs and the site's environment variables before retrying."
   fi
 }
 
@@ -84,7 +86,7 @@ check_site() {
       printf '  %-10s %-4s %s\n' revision "$rev_code" "expected $expected, received $(describe "$rev_body")"
     fi
   } >&2
-  explain "$root_code" "$root_body" "$live_code" "$rev_code" "$rev_body"
+  explain "$root_code" "$root_body" "$live_code" "$ready_code" "$rev_code" "$expected"
   return 1
 }
 
